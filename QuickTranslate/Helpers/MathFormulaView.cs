@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace QuickTranslate.Helpers;
@@ -70,7 +71,7 @@ internal sealed class MathFormulaView : Decorator
             Child = image;
             return;
         }
-        var viewer = new ScrollViewer
+        var viewer = new FormulaScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
@@ -80,5 +81,14 @@ internal sealed class MathFormulaView : Decorator
         };
         viewer.SetResourceReference(StyleProperty, "FormulaScrollViewer");
         Child = viewer;
+    }
+
+    private sealed class FormulaScrollViewer : ScrollViewer
+    {
+        protected override void OnMouseWheel(MouseWheelEventArgs e)
+        {
+            // ScrollViewer consumes the wheel even with vertical scrolling disabled.
+            // Leave it unhandled so the enclosing Markdown viewport scrolls normally.
+        }
     }
 }

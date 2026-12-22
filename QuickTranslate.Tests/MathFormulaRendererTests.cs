@@ -1,7 +1,11 @@
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
+using System.Windows.Input;
 using System.Windows.Threading;
+using QuickTranslate.Core;
 using QuickTranslate.Helpers;
+using QuickTranslate.Models;
 using QuickTranslate.UI;
 using Xunit;
 
@@ -130,6 +134,75 @@ public sealed class MathFormulaRendererTests
         });
     }
 
+    [SkippableFact]
+    public Task FloatingWindow_WheelOverRenderedMathScrollsMarkdownAndPreservesHorizontalOffset()
+    {
+        Skip.If(Environment.GetEnvironmentVariable("QUICKTRANSLATE_TEST_MATH") != "1",
+            "Set QUICKTRANSLATE_TEST_MATH=1 on a Windows desktop with WebView2.");
+        return RunAsync(async () =>
+        {
+            using var renderer = MathFormulaRenderer.Current;
+            var wide = string.Join("+", Enumerable.Repeat("x_1", 20));
+            Assert.NotNull(await renderer.RenderAsync(wide, true));
+            Assert.NotNull(await renderer.RenderAsync("x", true));
+            Assert.NotNull(await renderer.RenderAsync("x", false));
+            var window = new FloatingWindow { Opacity = 0, ShowActivated = false, Topmost = false };
+            try
+            {
+                window.SuspendAutoHide();
+                window.BeginReplacement();
+                var padding = string.Concat(Enumerable.Repeat("paragraph\n\n", 20));
+                var text = padding + "inline $x$\n\n$$x$$\n\n$$" + wide + "$$\n\n" + padding;
+                window.SetSessionView(Guid.NewGuid(), ContentType.Translation,
+                    new ModeResultState(ModeResultStatus.Completed, text, null, 1, 0, false));
+                window.Show();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                var page = window.TranslationScroller;
+                page.ScrollToVerticalOffset(page.ScrollableHeight / 2);
+                var blocks = window.MarkdownDocumentHost.Document.Blocks;
+                var formulas = blocks.OfType<BlockUIContainer>().Select(block => (MathFormulaView)block.Child).ToArray();
+                var inline = blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<InlineUIContainer>()).Single();
+                var wideViewer = Assert.IsAssignableFrom<ScrollViewer>(formulas[1].Child);
+                wideViewer.ScrollToRightEnd();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                var horizontalOffset = wideViewer.HorizontalOffset;
+                Assert.True(horizontalOffset > 0);
+
+                foreach (var view in formulas.Append((MathFormulaView)inline.Child))
+                {
+                    var image = Assert.IsType<Image>(view.Child is ScrollViewer viewer ? viewer.Content : view.Child);
+                    var before = page.VerticalOffset;
+                    RaiseWheel(image, -120);
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    var after = page.VerticalOffset;
+                    Assert.True(after > before, $"Wheel down: {before} -> {after}, formula {view.Source}");
+                    RaiseWheel(image, 120);
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Assert.True(page.VerticalOffset < after);
+                    Assert.Equal(horizontalOffset, wideViewer.HorizontalOffset);
+                }
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    private static void RaiseWheel(UIElement target, int delta)
+    {
+        var args = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+        {
+            RoutedEvent = Mouse.PreviewMouseWheelEvent
+        };
+        target.RaiseEvent(args);
+        if (!args.Handled)
+        {
+            args.RoutedEvent = Mouse.MouseWheelEvent;
+            target.RaiseEvent(args);
+        }
+    }
+
     private static TextRange Range(FlowDocument document) => new(document.ContentStart, document.ContentEnd);
 
     private static Task OnSta(Action test) => RunAsync(() =>
@@ -161,7 +234,8 @@ public sealed class MathFormulaRendererTests
                 }
             });
             Dispatcher.Run();
-        }) { IsBackground = true };
+        })
+        { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         return completion.Task.WaitAsync(TimeSpan.FromSeconds(35));
