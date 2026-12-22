@@ -41,6 +41,32 @@
         </Style.Triggers>
     </Style>
 
+    <Style x:Key="FormulaScrollViewer" TargetType="{x:Type ScrollViewer}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ScrollViewer}">
+                    <DockPanel>
+                        <ScrollBar x:Name="PART_HorizontalScrollBar" DockPanel.Dock="Bottom"
+                                   Orientation="Horizontal" Height="7" MinHeight="0" Margin="0,4,0,0"
+                                   Value="{TemplateBinding HorizontalOffset}" Maximum="{TemplateBinding ScrollableWidth}"
+                                   ViewportSize="{TemplateBinding ViewportWidth}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}">
+                            <ScrollBar.Template>
+                                <ControlTemplate TargetType="{x:Type ScrollBar}">
+                                    <Border Background="#18FFFFFF" CornerRadius="3">
+                                        <Track x:Name="PART_Track" Orientation="Horizontal">
+                                            <Track.Thumb><Thumb Style="{StaticResource Win11Thumb}"/></Track.Thumb>
+                                        </Track>
+                                    </Border>
+                                </ControlTemplate>
+                            </ScrollBar.Template>
+                        </ScrollBar>
+                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" />
+                    </DockPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="Win11ScrollViewer" TargetType="{x:Type ScrollViewer}">
         <Setter Property="Template">
             <Setter.Value>

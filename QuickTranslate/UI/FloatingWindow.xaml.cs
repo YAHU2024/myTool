@@ -300,7 +300,7 @@ public partial class FloatingWindow : Window
         {
             TextBox textBox when textBox.SelectionLength > 0 => textBox.SelectedText,
             RichTextBox markdown when !markdown.Selection.IsEmpty =>
-                new TextRange(markdown.Selection.Start, markdown.Selection.End).Text,
+                MarkdownInteraction.SelectionWithFormulas(markdown.Selection) ?? markdown.Selection.Text,
             _ => string.Empty
         };
         if (string.IsNullOrWhiteSpace(text))

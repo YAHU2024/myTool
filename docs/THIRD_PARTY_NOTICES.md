@@ -9,6 +9,7 @@ copied into build and publish output by `QuickTranslate.csproj`.
 | AutoUpdater.NET.Official | 1.9.2 | MIT |
 | ColorCode.Core | 2.0.15 | MIT |
 | Markdig | 0.41.3 | BSD-2-Clause |
+| MathJax (tex-svg.js) | 3.2.2 | Apache-2.0 |
 | Microsoft.Data.Sqlite / Entity Framework Core | 8.0.29 | MIT |
 | Microsoft.Web.WebView2 | 1.0.2592.51 | WebView2 SDK license and third-party notices |
 | SQLitePCLRaw | 2.1.12 | Apache-2.0 |
@@ -23,6 +24,15 @@ Framework-dependent releases rely on a separately installed .NET runtime.
 Self-contained releases also redistribute .NET runtime components; the release
 process copies the matching .NET `LICENSE.txt` and `ThirdPartyNotices.txt` from
 the publishing SDK alongside this application-level notice.
+
+## MathJax
+
+- Copyright (c) The MathJax Consortium
+- Source: <https://github.com/mathjax/MathJax/tree/3.2.2>
+- The unmodified `es5/tex-svg.js` bundle from the mathjax 3.2.2 npm package
+  is embedded in the application for offline rendering. SHA-256
+  D4295DC33744836935C1399FEECE5159577B34C5C8FFB9F1C6324CD82E03A882.
+- The Apache License 2.0 accompanies the application in `Assets/MathJax/LICENSE`.
 
 ## MIT-Licensed Components
 

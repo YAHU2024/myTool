@@ -158,6 +158,7 @@ SQLite 本地持久化存储，按时间/语言搜索筛选，分页浏览，支
 | 解析追问 | 深度解析结果内连续追问 · 最多 10 轮上下文 · 流式回答 · 历史节点定位 · 失败尾轮重试 |
 | 快速查词 | 本地词典(ECDICT/OEWN)优先 · 未命中自动回退大模型查词 · 缺失中文一键 AI 补全 · 词性统一中文显示 · 结构化释义/音标/例句/搭配 · 最近 5 项 · 朗读与复制 · 居中弹出/切换隐显 |
 | Markdown | 流式增量渲染 · 围栏闭合后语法高亮与独立复制 · 表格/列表/引用 · 仅允许 http/https 链接 |
+| 数学公式 | 悬浮窗通过本地 MathJax 和 WebView2 排版 LaTeX，支持行内 `$x$`、`\(x\)` 和独立 `$$x$$`、`\[x\]`。右键公式可复制源码。缺少运行时、公式未闭合或排版失败时显示源码。 |
 | 语音朗读 | Edge TTS 在线合成 · 选中文本朗读 · 翻译结果一键朗读 · 自动语种匹配 |
 | 翻译历史 | SQLite 本地持久化 · 按时间/语言搜索筛选 · 分页浏览 · 双击复制 · Anki 格式导出 |
 | 系统集成 | 三套独立全局快捷键（划词翻译 / 快速查词 / 截图翻译）· 查词快捷键默认关闭 · 截图快捷键 Alt+S 默认开启 · 托盘单击快速查词 · 右键恢复最近翻译 · 开机自启 · 浏览器内触发 · 单实例保护 |
@@ -377,6 +378,9 @@ QuickTranslate/
 │   ├── Logger.cs                                       # 异步日志器（JSON Lines/轮转/清理）
 │   ├── LogEvent.cs                                     # 结构化日志事件模型
 │   ├── MarkdownRenderer.cs                             # 安全 Markdown 渲染
+│   ├── MathMarkdown.cs                                 # Markdown 数学公式识别
+│   ├── MathFormulaRenderer.cs                          # 离线 MathJax 公式排版与缓存
+│   ├── MathFormulaView.cs                              # 数学公式显示与源码复制
 │   ├── StreamingMarkdownRenderer.cs                    # 流式 Markdown 渲染器
 │   ├── CodeSyntaxHighlighter.cs                        # 围栏代码块本地语法高亮
 │   ├── Win32Api.cs                                     # Win32 P/Invoke 声明
@@ -409,7 +413,7 @@ QuickTranslate/
 │   ├── TrayPanelPlacement.cs                           # 托盘面板位置计算（多显示器 DPI）
 │   ├── FloatingStatusMessage.cs                        # 状态消息
 │   └── TransientButtonFeedback.cs                      # 瞬态按钮反馈
-├── Assets/                # 应用图标资源
+├── Assets/                # 应用图标与离线公式资源
 ├── app.manifest           # Windows 应用清单
 ├── AssemblyInfo.cs        # 程序集信息声明
 ├── QuickTranslate.csproj  # .NET 8 项目文件
