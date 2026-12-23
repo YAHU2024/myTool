@@ -1389,6 +1389,60 @@ public sealed class FloatingWindowFollowUpTests
         });
     }
 
+    [SkippableTheory]
+    [InlineData("table")]
+    [InlineData("code")]
+    [InlineData("link")]
+    public void VisibleMarkdownTargetKeepsReadingPositionWhileOffscreenTargetsStillScroll(string target)
+    {
+        RunOnSta(window =>
+        {
+            window.Topmost = false;
+            window.SuspendAutoHide();
+            window.BeginReplacement();
+            window.Opacity = 0;
+            window.MaxHeight = 450;
+            var padding = string.Concat(Enumerable.Repeat("正文\n\n", 32));
+            const string body = "| 项 | 值 |\n| --- | --- |\n| FOO | 123 |\n\n```python\nprint(123)\n```\n\n";
+            const string link = "[示例](https://example.org/)\n\n";
+            window.SetSessionView(Guid.NewGuid(), ContentType.Translation, Completed("initial"));
+            window.Show();
+            PumpDispatcher();
+            // Reuse the loaded host, as on scene changes and stream completion.
+            window.SetSessionView(Guid.NewGuid(), ContentType.Translation, Completed(padding + body + link + padding + link));
+            PumpDispatcher();
+            var page = window.TranslationScroller;
+            var doc = window.MarkdownDocumentHost.Document;
+            var embedded = doc.Blocks.OfType<BlockUIContainer>().ToArray();
+            var grid = Assert.IsType<QuickTranslate.Helpers.MarkdownTableView>(embedded.First().Child);
+            var code = (DockPanel)((Border)embedded.Last().Child).Child;
+            var links = doc.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<Hyperlink>()).ToArray();
+            page.ScrollToVerticalOffset(page.VerticalOffset + grid.TranslatePoint(new Point(), page).Y - 50);
+            PumpDispatcher();
+            var before = page.VerticalOffset;
+            Assert.True(before > 0);
+            // WPF relays the caret rectangle through the embedded viewer and the
+            // outer RichTextBox. Exercise that route without moving the system mouse.
+            switch (target)
+            {
+                case "table":
+                    grid.BringIntoView(new Rect(40, 38, 10, 16));
+                    break;
+                case "code":
+                    code.Children.OfType<ScrollViewer>().Single().BringIntoView(new Rect(20, 8, 10, 14));
+                    break;
+                case "link":
+                    links.First().BringIntoView();
+                    break;
+            }
+            PumpDispatcher();
+            Assert.Equal(before, page.VerticalOffset, 1);
+            links.Last().BringIntoView();
+            PumpDispatcher();
+            Assert.True(page.VerticalOffset > before);
+        });
+    }
+
     [SkippableFact]
     public void ReadingCursor_UsesTextBoundsAndLeavesInteractiveElementsAlone()
     {

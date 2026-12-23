@@ -44,13 +44,29 @@ internal static class MarkdownInteraction
         AttachActions(markdown);
     }
 
-    public static void AttachActions(RichTextBox markdown)
+    public static void AttachActions(RichTextBox markdown, Action<Uri>? openLink = null)
     {
+        // TextBoxBase enables logical scrolling on PART_ContentHost when it applies
+        // the template. FlowDocumentView then relays embedded/link MakeVisible
+        // rectangles at (0,0). Use visual coordinates in parent-scrolled documents
+        // so visible clicks stay put and offscreen keyboard targets still scroll.
+        markdown.Loaded += UseVisualScrollCoordinates;
+        // Replacing RichTextBox.Document reattaches its render scope and resets
+        // the viewer without raising Loaded again.
+        markdown.TextChanged += UseVisualScrollCoordinates;
         System.Windows.Input.CommandManager.AddPreviewExecutedHandler(markdown, CopySelection);
         markdown.AddHandler(Button.ClickEvent, new RoutedEventHandler(CodeCopyButton_Click));
         markdown.AddHandler(
             Hyperlink.RequestNavigateEvent,
-            new RequestNavigateEventHandler(Link_RequestNavigate));
+            new RequestNavigateEventHandler((_, e) => Navigate(e, openLink ?? OpenLink)));
+    }
+
+    private static void UseVisualScrollCoordinates(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(sender, e.OriginalSource) &&
+            sender is RichTextBox { VerticalScrollBarVisibility: ScrollBarVisibility.Disabled } host &&
+            host.Template?.FindName("PART_ContentHost", host) is ScrollViewer { CanContentScroll: true } viewer)
+            viewer.CanContentScroll = false;
     }
 
     private static void CopySelection(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
@@ -157,13 +173,17 @@ internal static class MarkdownInteraction
         }
     }
 
-    private static void Link_RequestNavigate(object sender, RequestNavigateEventArgs e)
+    private static void Navigate(RequestNavigateEventArgs e, Action<Uri> openLink)
     {
+        // A table has its own host inside the answer. Consume the request once.
         e.Handled = true;
-        if (e.Handled || !MarkdownRenderer.IsSafeLink(e.Uri?.AbsoluteUri, out var uri) || uri is null)
-            return;
+        if (e.Uri is { IsAbsoluteUri: true } target &&
+            MarkdownRenderer.IsSafeLink(target.AbsoluteUri, out var uri) && uri is not null)
+            openLink(uri);
+    }
 
-        e.Handled = true;
+    private static void OpenLink(Uri uri)
+    {
         try
         {
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });

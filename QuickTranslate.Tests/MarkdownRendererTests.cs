@@ -252,6 +252,36 @@ public sealed class MarkdownRendererTests
         Assert.Equal(expected, MarkdownRenderer.IsSafeLink(value, out _));
     }
 
+    [Theory]
+    [InlineData("https://example.org/page", true)]
+    [InlineData("http://example.org/", true)]
+    [InlineData("file:///C:/test", false)]
+    [InlineData("relative", false)]
+    public void NestedMarkdownHostsOpenOnlySafeLinksOnce(string address, bool allowed)
+    {
+        RunInSta(() =>
+        {
+            var link = new Hyperlink(new Run("示例"));
+            var inner = new RichTextBox(new FlowDocument(new Paragraph(link)));
+            var outer = new RichTextBox(new FlowDocument(new BlockUIContainer(inner)));
+            var opened = new List<Uri>();
+            UI.MarkdownInteraction.AttachActions(outer, opened.Add);
+            UI.MarkdownInteraction.AttachActions(inner, opened.Add);
+            var uri = new Uri(address, UriKind.RelativeOrAbsolute);
+            var request = new System.Windows.Navigation.RequestNavigateEventArgs(uri, "")
+            {
+                RoutedEvent = Hyperlink.RequestNavigateEvent
+            };
+            link.RaiseEvent(request);
+            Assert.True(request.Handled);
+            if (allowed)
+                Assert.Equal(uri, Assert.Single(opened));
+            else
+                Assert.Empty(opened);
+            return true;
+        });
+    }
+
     [Fact]
     public void RenderDetailed_LeavesUnsafeLinkTextButDoesNotCreateHyperlink()
     {
