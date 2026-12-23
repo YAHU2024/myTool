@@ -11,6 +11,7 @@ internal sealed class MathFormulaView : Decorator
 {
     private readonly string _tex;
     private readonly bool _display;
+    private MathFormulaRenderer? _waitingFor;
     internal string Source { get; }
 
     private MathFormulaView(string source, string tex, bool display)
@@ -28,7 +29,8 @@ internal sealed class MathFormulaView : Decorator
             catch (System.Runtime.InteropServices.COMException) { /* Clipboard is busy. */ }
         };
         ContextMenu = new ContextMenu { Items = { copy } };
-        Loaded += OnLoaded;
+        Loaded += (_, _) => Render();
+        Unloaded += (_, _) => StopWaiting();
     }
 
     internal static Inline CreateInline(string source, string? tex, bool display) =>
@@ -47,13 +49,27 @@ internal sealed class MathFormulaView : Decorator
                 Margin = new Thickness(0, 6, 0, 10)
             };
 
-    private async void OnLoaded(object sender, RoutedEventArgs e)
+    private void StopWaiting()
     {
-        if (Child is not TextBlock)
+        _waitingFor?.StopWaiting(Render);
+        _waitingFor = null;
+    }
+
+    private async void Render()
+    {
+        StopWaiting();
+        if (!IsLoaded || Child is not TextBlock)
             return;
-        var result = await MathFormulaRenderer.Current.RenderAsync(_tex, _display);
-        if (!IsLoaded || result is null || Child is not TextBlock)
+        var renderer = MathFormulaRenderer.Current;
+        var result = await renderer.RenderAsync(_tex, _display);
+        if (!IsLoaded || Child is not TextBlock)
             return;
+        if (result is null)
+        {
+            if (_waitingFor is null && renderer.WaitForHost(Render))
+                _waitingFor = renderer;
+            return;
+        }
 
         var scale = TextElement.GetFontSize(this) / 48;
         var image = new Image

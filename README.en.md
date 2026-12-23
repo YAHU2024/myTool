@@ -189,6 +189,8 @@ dotnet run
 
 After launch, the app minimizes to the system tray automatically. Right-click the tray icon to configure it.
 
+Run `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` from the repository root to open the standalone formula demo. Press Esc to close it. The demo uses local examples and a separate WebView2 profile. No translation service is required.
+
 Once translation is complete, you can switch the current target language from the floating window status bar. This change only applies to the current text session and remains after refreshes, mode changes, and current-session model switching. A newly selected text restores the automatic language decision. The model button lets you temporarily use a saved model without changing the global default in settings.
 
 If the final result is highly similar to the original text, the floating window keeps the body and displays a hint, but that result will not be written to cache or translation history and will not trigger silent retry or automatic model switching.
@@ -436,6 +438,7 @@ myTool/
 │   └── FeedbackWindowTests.cs          # Feedback window style-loading tests
 ├── installer/             # Inno Setup scripts + version.xml
 ├── scripts/               # Helper scripts
+│   └── FormulaDemo/                    # Standalone formula demo window
 ├── site/                  # GitHub Pages project site (static pages + assets)
 ├── docs/                  # Project documentation
 │   ├── images/                         # Documentation images

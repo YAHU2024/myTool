@@ -15,7 +15,7 @@ internal sealed class MathFormulaRenderer : IDisposable
 {
     private const string Origin = "https://math.quicktranslate.invalid/";
     [ThreadStatic] private static MathFormulaRenderer? _current;
-    internal static MathFormulaRenderer Current => _current ??= new MathFormulaRenderer();
+    internal static MathFormulaRenderer Current => _current ??= new MathFormulaRenderer(DefaultFolder());
     private readonly Dispatcher _dispatcher = Dispatcher.CurrentDispatcher;
     private readonly Dictionary<(string Tex, bool Display), Task<FormulaImage?>> _pending = [];
     private readonly Dictionary<(string Tex, bool Display), FormulaImage?> _cache = [];
@@ -25,12 +25,68 @@ internal sealed class MathFormulaRenderer : IDisposable
     private readonly Dictionary<int, TaskCompletionSource<string>> _responses = [];
     private Task<bool>? _startup;
     private long _retryAfter;
+    private readonly string _folder;
+    private readonly Func<string, Task<CoreWebView2Environment>> _createEnvironment;
+    private readonly DispatcherTimer _retry = new() { Interval = TimeSpan.FromSeconds(30) };
+    private string _stage = "environment";
+    private bool _retryScheduled;
+    private event Action? Ready;
     private CoreWebView2Controller? _controller;
     private HwndSource? _parent;
     private int _sequence;
     private long _pixels;
 
-    private MathFormulaRenderer() => _dispatcher.ShutdownStarted += OnShutdown;
+    private static string DefaultFolder()
+    {
+        // Test hosts and standalone previews must never borrow the installed application's profile.
+        if (System.Reflection.Assembly.GetEntryAssembly() != typeof(MathFormulaRenderer).Assembly)
+            return Path.Combine(AppContext.BaseDirectory, "MathWebView2");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "QuickTranslate", "MathWebView2");
+    }
+
+    private MathFormulaRenderer(string folder, Func<string, Task<CoreWebView2Environment>>? createEnvironment = null)
+    {
+        _folder = folder;
+        _createEnvironment = createEnvironment ?? (path => CoreWebView2Environment.CreateAsync(userDataFolder: path));
+        _dispatcher.ShutdownStarted += OnShutdown;
+        _retry.Tick += RetryStartup;
+    }
+
+    internal static MathFormulaRenderer Initialize(string folder,
+        Func<string, Task<CoreWebView2Environment>>? createEnvironment = null, TimeSpan? retryInterval = null)
+    {
+        if (_current is not null)
+            throw new InvalidOperationException("Formula renderer already initialized.");
+        _current = new MathFormulaRenderer(Path.TrimEndingDirectorySeparator(folder), createEnvironment);
+        if (retryInterval is { } interval)
+            _current._retry.Interval = interval;
+        return _current;
+    }
+
+    internal bool WaitForHost(Action retry)
+    {
+        if (_shutdown.IsCancellationRequested || _startup is null || _startup is { IsCompletedSuccessfully: true, Result: true })
+            return false;
+        Ready += retry;
+        if (_startup.IsCompleted && _retryScheduled)
+            _retry.Start();
+        return true;
+    }
+
+    internal void StopWaiting(Action retry)
+    {
+        Ready -= retry;
+        if (Ready is null)
+            _retry.Stop();
+    }
+
+    private void RetryStartup(object? sender, EventArgs e)
+    {
+        _retry.Stop();
+        if (Ready is not null && _retryScheduled)
+            _startup = TryStartAsync(automatic: true);
+    }
 
     public Task<FormulaImage?> RenderAsync(string tex, bool display)
     {
@@ -57,7 +113,7 @@ internal sealed class MathFormulaRenderer : IDisposable
             acquired = true;
             if (_startup is { IsCompletedSuccessfully: true, Result: false } && Environment.TickCount64 >= _retryAfter)
                 _startup = null;
-            _startup ??= TryStartAsync();
+            _startup ??= TryStartAsync(automatic: false);
             if (!await _startup.WaitAsync(TimeSpan.FromSeconds(15), token))
                 return null;
             var response = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -84,9 +140,14 @@ internal sealed class MathFormulaRenderer : IDisposable
             }
             return result;
         }
-        catch (Exception)
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
         {
-            // Missing runtime, shutdown or failed rasterization: the view retains its exact source.
+            return null;
+        }
+        catch (Exception error)
+        {
+            Logger.Debug(nameof(MathFormulaRenderer), "math.render.fallback",
+                FailureContext(error, _responses.ContainsKey(id) ? "render" : "startup", false));
             return null;
         }
         finally
@@ -101,30 +162,59 @@ internal sealed class MathFormulaRenderer : IDisposable
     private static long PixelCount(FormulaImage? image) =>
         image is null ? 0 : (long)image.Bitmap.PixelWidth * image.Bitmap.PixelHeight;
 
-    private async Task<bool> TryStartAsync()
+    internal static object FailureContext(Exception error, string stage, bool alternate) =>
+        new { stage, alternate, error_type = error.GetType().Name, hresult = $"0x{error.HResult:X8}" };
+
+    private async Task<bool> TryStartAsync(bool automatic)
     {
-        try
+        _retry.Stop();
+        _retryScheduled = false;
+        var recovering = _retryAfter != 0;
+        Logger.Info(nameof(MathFormulaRenderer), "math.host.starting", new { automatic });
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            await StartAsync();
-            return !_shutdown.IsCancellationRequested;
+            var alternate = attempt == 1;
+            _stage = "environment";
+            try
+            {
+                await StartAsync(alternate ? _folder + "-fallback" : _folder);
+                _shutdown.Token.ThrowIfCancellationRequested();
+            }
+            catch (Exception error)
+            {
+                CloseHost();
+                if (_shutdown.IsCancellationRequested)
+                    return false;
+                var conflict = !alternate && error.HResult == unchecked((int)0x8007139F)
+                    && _stage is "environment" or "controller";
+                Logger.Warn(nameof(MathFormulaRenderer), conflict ? "math.host.profile_conflict" : "math.host.failed",
+                    FailureContext(error, _stage, alternate));
+                if (conflict)
+                    continue;
+
+                _retryAfter = Environment.TickCount64 + (long)_retry.Interval.TotalMilliseconds;
+                _retryScheduled = !automatic && error is not WebView2RuntimeNotFoundException;
+                if (Ready is not null && _retryScheduled)
+                    _retry.Start();
+                return false;
+            }
+
+            _retryAfter = 0;
+            Logger.Info(nameof(MathFormulaRenderer), recovering || alternate ? "math.host.recovered" : "math.host.ready",
+                new { alternate, automatic });
+            // RenderCoreAsync yields before joining the shared startup task.
+            Ready?.Invoke();
+            return true;
         }
-        catch (Exception)
-        {
-            // Observe late initialization errors even if callers have already timed out.
-            // Avoid repeatedly starting a missing runtime on every streaming frame.
-            _retryAfter = Environment.TickCount64 + 30_000;
-            CloseHost();
-            return false;
-        }
+        return false;
     }
 
-    private async Task StartAsync()
+    private async Task StartAsync(string folder)
     {
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "QuickTranslate", "MathWebView2");
-        var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: folder);
+        var environment = await _createEnvironment(folder);
         _shutdown.Token.ThrowIfCancellationRequested();
+        _stage = "controller";
         _parent = new HwndSource(new HwndSourceParameters("QuickTranslate.Math") { WindowStyle = 0, Width = 1, Height = 1 });
         var controller = await environment.CreateCoreWebView2ControllerAsync(_parent.Handle);
         if (_shutdown.IsCancellationRequested)
@@ -133,6 +223,7 @@ internal sealed class MathFormulaRenderer : IDisposable
             return;
         }
         _controller = controller;
+        _stage = "navigation";
         controller.IsVisible = false;
         var web = controller.CoreWebView2;
         web.Settings.AreHostObjectsAllowed = false;
@@ -189,10 +280,14 @@ internal sealed class MathFormulaRenderer : IDisposable
         if (_shutdown.IsCancellationRequested)
             return;
         _dispatcher.ShutdownStarted -= OnShutdown;
+        _retry.Stop();
+        _retry.Tick -= RetryStartup;
+        Ready = null;
         _shutdown.Cancel();
         CloseHost();
         _cache.Clear();
         _order.Clear();
-        _current = null;
+        if (ReferenceEquals(_current, this))
+            _current = null;
     }
 }

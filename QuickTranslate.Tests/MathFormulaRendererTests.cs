@@ -1,4 +1,7 @@
 using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -6,6 +9,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
 using QuickTranslate.Core;
 using QuickTranslate.Helpers;
 using QuickTranslate.Models;
@@ -16,6 +20,132 @@ namespace QuickTranslate.Tests;
 
 public sealed class MathFormulaRendererTests
 {
+    private const int InvalidState = unchecked((int)0x8007139F);
+
+    [Theory]
+    [InlineData(InvalidState, 2)]
+    [InlineData(unchecked((int)0x80070005), 1)]
+    public Task Startup_OnlyRetriesProfileConflictOnceAndSharesFailure(int errorCode, int attempts) =>
+        RunAsync(async () =>
+        {
+            var paths = new List<string>();
+            using var renderer = MathFormulaRenderer.Initialize("test-profile", path =>
+            {
+                paths.Add(path);
+                throw new COMException("synthetic failure", errorCode);
+            });
+            var results = await Task.WhenAll(renderer.RenderAsync("x", true), renderer.RenderAsync("y", false));
+            Assert.All(results, Assert.Null);
+            Assert.Null(await renderer.RenderAsync("z", true));
+            Assert.Equal(attempts, paths.Count);
+            Assert.Equal(attempts, paths.Distinct().Count());
+            Assert.Equal("test-profile", paths[0]);
+        });
+
+    [Fact]
+    public void HostFailureDiagnostic_ExcludesExceptionMessageAndProfilePath()
+    {
+        var error = new COMException(@"C:\secret-profile\private \frac{secret}{value}", InvalidState);
+        var json = JsonSerializer.Serialize(MathFormulaRenderer.FailureContext(error, "controller", false));
+        Assert.Contains("0x8007139F", json);
+        Assert.Contains("controller", json);
+        Assert.Contains("COMException", json);
+        Assert.DoesNotContain("secret", json);
+        Assert.DoesNotContain("private", json);
+    }
+
+    [SkippableFact]
+    public Task ProfileConflict_RealAlternateHostRendersAllFourFollowUpFormulas()
+    {
+        Skip.If(Environment.GetEnvironmentVariable("QUICKTRANSLATE_TEST_MATH") != "1",
+            "Set QUICKTRANSLATE_TEST_MATH=1 on a Windows desktop with WebView2.");
+        return RunAsync(async () =>
+        {
+            var primary = Path.Combine(AppContext.BaseDirectory, "MathWebView2");
+            var paths = new List<string>();
+            using var renderer = MathFormulaRenderer.Initialize(primary, path =>
+            {
+                paths.Add(path);
+                // A controller cannot join a browser process with a different DPI awareness.
+                if (path == primary)
+                    throw new COMException("incompatible profile", InvalidState);
+                return CoreWebView2Environment.CreateAsync(userDataFolder: path);
+            });
+            string[] formulas = [
+                @"\frac{d^2y}{dx^2} + 3\frac{dy}{dx} + 2y = \sin(x)",
+                @"\int_{0}^{1}\int_{0}^{1}\int_{0}^{1} e^{-(x^2+y^2+z^2)}\,dx\,dy\,dz",
+                @"L(x,y,\lambda) = f(x,y) - \lambda (g(x,y) - c)",
+                @"\mathcal{F}\{f(x)\} = \int_{-\infty}^{\infty} f(x)e^{-2\pi i x \xi}\,dx"
+            ];
+            var images = await Task.WhenAll(formulas.Select(tex => renderer.RenderAsync(tex, true)));
+            Assert.All(images, Assert.NotNull);
+            Assert.Equal(2, paths.Count);
+            Assert.NotEqual(primary, paths[1]);
+            Assert.NotNull(await renderer.RenderAsync("x", false));
+            Assert.Equal(2, paths.Count);
+        });
+    }
+
+    [SkippableFact]
+    public Task HostRecovery_ReplacesVisibleSourceWithoutReloadAndSkipsUnloadedFormula()
+    {
+        Skip.If(Environment.GetEnvironmentVariable("QUICKTRANSLATE_TEST_MATH") != "1",
+            "Set QUICKTRANSLATE_TEST_MATH=1 on a Windows desktop with WebView2.");
+        return RunAsync(async () =>
+        {
+            var retryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var calls = 0;
+            using var renderer = MathFormulaRenderer.Initialize(Path.Combine(AppContext.BaseDirectory, "MathWebView2"),
+                async path =>
+                {
+                    if (++calls == 1)
+                        throw new TimeoutException();
+                    retryStarted.TrySetResult();
+                    await resume.Task;
+                    return await CoreWebView2Environment.CreateAsync(userDataFolder: path);
+                }, TimeSpan.FromMilliseconds(50));
+            var panel = new StackPanel();
+            var window = new Window { Content = panel, Opacity = 0, ShowActivated = false, ShowInTaskbar = false };
+            var keep = CreateFormula("x");
+            var remove = CreateFormula("y");
+            panel.Children.Add(keep);
+            panel.Children.Add(remove);
+            try
+            {
+                window.Show();
+                await retryStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal("$$x$$", Assert.IsType<TextBlock>(keep.Child).Text);
+                panel.Children.Remove(remove);
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Assert.False(remove.IsLoaded);
+                var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                keep.LayoutUpdated += (_, _) =>
+                {
+                    if (keep.Child is ScrollViewer { Content: Image })
+                        rendered.TrySetResult();
+                };
+                resume.TrySetResult();
+                await rendered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                Assert.Equal("$$y$$", Assert.IsType<TextBlock>(remove.Child).Text);
+                Assert.Equal(2, calls);
+            }
+            finally
+            {
+                resume.TrySetResult();
+                window.Close();
+            }
+        });
+
+        static MathFormulaView CreateFormula(string tex)
+        {
+            var block = (BlockUIContainer)MathFormulaView.CreateBlock("$$" + tex + "$$", tex);
+            var view = (MathFormulaView)block.Child;
+            block.Child = null;
+            return view;
+        }
+    }
+
     [Theory]
     [InlineData("能量$E=mc^2$与质量")]
     [InlineData("价格$5，代入$\\frac{a}{b}$得到结果。")]
