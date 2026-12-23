@@ -124,6 +124,49 @@ public sealed class MarkdownRendererTests
         });
     }
 
+    [Theory]
+    [InlineData("$x$")]
+    [InlineData("x")]
+    public void SelectionKeepsEachCellAndCodeOnce(string value)
+    {
+        RunInSta(() =>
+        {
+            var source = $"前文\n\n| 项 | 值 |\n| --- | --- |\n| FOO | {value} |\n| BAR | 2 |\n\n```python\nprint(123)\n```\n\n后文";
+            var doc = MarkdownRenderer.Render(source);
+            var range = new TextRange(doc.ContentStart, doc.ContentEnd);
+            var text = UI.MarkdownInteraction.SelectionWithFormulas(range) ?? range.Text;
+            Assert.Equal($"前文\n项\t值\nFOO\t{value}\nBAR\t2\nprint(123)\n后文", text.ReplaceLineEndings("\n").TrimEnd());
+            return true;
+        });
+    }
+
+    [Fact]
+    public void TableSelectionRespectsPartialTextRectanglesAndLiteralCode()
+    {
+        RunInSta(() =>
+        {
+            var doc = MarkdownRenderer.Render("| 项 | 值 |\n| :---: | ---: |\n| FOO | $x$ |\n| BAR | 2 |\n| 甲<br>乙 | `<br>` |\n| a\\|b | $|x|$ |");
+            var grid = Assert.IsType<MarkdownTableView>(Assert.IsType<BlockUIContainer>(doc.Blocks.FirstBlock).Child);
+            var rows = grid.Table.RowGroups[0].Rows;
+            var selection = grid.Host.Selection;
+            TextPointer Start(int i) => ((Run)((Paragraph)rows[i].Cells[0].Blocks.FirstBlock!).Inlines.FirstInline!).ContentStart;
+            string Read() => (UI.MarkdownInteraction.SelectionWithFormulas(selection) ?? selection.Text).ReplaceLineEndings("\n");
+            Assert.Equal(System.Windows.TextAlignment.Center, rows[0].Cells[0].TextAlignment);
+            Assert.Equal(System.Windows.TextAlignment.Right, rows[1].Cells[1].TextAlignment);
+            selection.Select(Start(1).GetPositionAtOffset(1), Start(1).GetPositionAtOffset(3));
+            Assert.Equal("OO", Read());
+            selection.Select(Start(1), Start(2).GetPositionAtOffset(2));
+            Assert.Equal("FOO\nBAR", Read());
+            selection.Select(Start(1), rows[1].Cells[1].Blocks.FirstBlock!.ContentEnd);
+            Assert.Equal("FOO", Read());
+            selection.Select(Start(1), rows[1].Cells[1].ElementEnd);
+            Assert.Equal("FOO\t$x$", Read());
+            grid.Host.SelectAll();
+            Assert.Equal("项\t值\nFOO\t$x$\nBAR\t2\n甲\n乙\t<br>\na|b\t$|x|$", Read());
+            return true;
+        });
+    }
+
     [Fact]
     public void RenderDetailed_RendersPipeTable()
     {
@@ -132,7 +175,7 @@ public sealed class MarkdownRendererTests
         RunInSta(() =>
         {
             var result = MarkdownRenderer.RenderDetailed(markdown);
-            var table = Assert.IsType<Table>(Assert.Single(result.Document.Blocks));
+            var table = Assert.IsType<MarkdownTableView>(Assert.IsType<BlockUIContainer>(Assert.Single(result.Document.Blocks)).Child).Table;
             Assert.Equal(2, table.Columns.Count);
             Assert.Equal(2, Assert.Single(table.RowGroups).Rows.Count);
             return true;
@@ -162,7 +205,7 @@ public sealed class MarkdownRendererTests
             Assert.Same(code, copyButton.Tag);
             Assert.False(copyButton.Focusable);
             Assert.False(copyButton.IsTabStop);
-            var codeHost = Assert.IsType<RichTextBox>(panel.Children[1]);
+            var codeHost = Assert.IsType<RichTextBox>(Assert.IsType<MarkdownScrollViewer>(panel.Children[1]).Content);
             Assert.True(codeHost.IsReadOnly);
             Assert.True(codeHost.Focusable);
             Assert.False(codeHost.IsTabStop);
@@ -255,7 +298,7 @@ public sealed class MarkdownRendererTests
             var container = Assert.IsType<BlockUIContainer>(Assert.Single(result.Document.Blocks));
             var border = Assert.IsType<Border>(container.Child);
             var panel = Assert.IsType<DockPanel>(border.Child);
-            var codeText = Assert.IsType<RichTextBox>(panel.Children[1]);
+            var codeText = Assert.IsType<RichTextBox>(Assert.IsType<MarkdownScrollViewer>(panel.Children[1]).Content);
             Assert.Equal(
                 code.Code,
                 new TextRange(codeText.Document.ContentStart, codeText.Document.ContentEnd).Text.TrimEnd('\r', '\n'));
@@ -274,7 +317,7 @@ public sealed class MarkdownRendererTests
             var container = Assert.IsType<BlockUIContainer>(Assert.Single(result.Document.Blocks));
             var border = Assert.IsType<Border>(container.Child);
             var panel = Assert.IsType<DockPanel>(border.Child);
-            var codeText = Assert.IsType<RichTextBox>(panel.Children[1]);
+            var codeText = Assert.IsType<RichTextBox>(Assert.IsType<MarkdownScrollViewer>(panel.Children[1]).Content);
             var paragraph = Assert.IsType<Paragraph>(Assert.Single(codeText.Document.Blocks));
             Assert.True(paragraph.Inlines.OfType<Run>().Count() > 1);
             return true;
@@ -328,7 +371,7 @@ public sealed class MarkdownRendererTests
             Assert.Equal("python", code.Language);
             var container = Assert.IsType<BlockUIContainer>(Assert.Single(result.Document.Blocks));
             var panel = Assert.IsType<DockPanel>(Assert.IsType<Border>(container.Child).Child);
-            var codeText = Assert.IsType<RichTextBox>(panel.Children[1]);
+            var codeText = Assert.IsType<RichTextBox>(Assert.IsType<MarkdownScrollViewer>(panel.Children[1]).Content);
             var paragraph = Assert.IsType<Paragraph>(Assert.Single(codeText.Document.Blocks));
             Assert.True(paragraph.Inlines.OfType<Run>().Count() > 1);
             return true;

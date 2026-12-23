@@ -188,8 +188,9 @@ public sealed class MathFormulaRendererTests
         var result = MarkdownRenderer.RenderDetailed("\\$5 and `$x$`\n\n```tex\n\\[x\\]\n```");
         Assert.Equal(@"\[x\]", Assert.Single(result.CodeBlocks).Code);
         var selection = Range(result.Document);
-        Assert.Null(MarkdownInteraction.SelectionWithFormulas(selection));
-        Assert.Contains("$5 and $x$", selection.Text);
+        var copied = MarkdownInteraction.SelectionWithFormulas(selection);
+        Assert.Contains("$5 and $x$", copied);
+        Assert.Contains(@"\[x\]", copied);
     });
 
     [Fact]

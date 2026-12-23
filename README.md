@@ -380,6 +380,8 @@ QuickTranslate/
 │   ├── Logger.cs                                       # 异步日志器（JSON Lines/轮转/清理）
 │   ├── LogEvent.cs                                     # 结构化日志事件模型
 │   ├── MarkdownRenderer.cs                             # 安全 Markdown 渲染
+│   ├── MarkdownScrollViewer.cs                         # Markdown 局部横向滚动
+│   ├── MarkdownTableView.cs                            # 可选取的 Markdown 表格
 │   ├── MathMarkdown.cs                                 # Markdown 数学公式识别
 │   ├── MathFormulaRenderer.cs                          # 离线 MathJax 公式排版与缓存
 │   ├── MathFormulaView.cs                              # 数学公式显示与源码复制

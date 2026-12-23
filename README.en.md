@@ -381,6 +381,8 @@ QuickTranslate/
 │   ├── Logger.cs                                       # Async logger (JSON Lines / rotation / cleanup)
 │   ├── LogEvent.cs                                     # Structured log event model
 │   ├── MarkdownRenderer.cs                             # Safe Markdown renderer
+│   ├── MarkdownScrollViewer.cs                         # Horizontal scrolling for Markdown blocks
+│   ├── MarkdownTableView.cs                            # Selectable Markdown table
 │   ├── MathMarkdown.cs                                 # Markdown math parsing
 │   ├── MathFormulaRenderer.cs                          # Offline MathJax rendering and cache
 │   ├── MathFormulaView.cs                              # Formula layout and LaTeX copy

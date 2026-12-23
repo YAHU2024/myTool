@@ -87,43 +87,11 @@ internal sealed class MathFormulaView : Decorator
             Child = image;
             return;
         }
-        var viewer = new FormulaScrollViewer
+        var viewer = new MarkdownScrollViewer
         {
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalContentAlignment = HorizontalAlignment.Center,
-            Focusable = false,
             Content = image
         };
-        viewer.SetResourceReference(StyleProperty, "FormulaScrollViewer");
         Child = viewer;
-    }
-
-    private sealed class FormulaScrollViewer : ScrollViewer
-    {
-        private ScrollBarHint? _hint;
-
-        public FormulaScrollViewer()
-        {
-            PreviewMouseMove += (_, _) => RevealIfScrollable();
-            LostMouseCapture += (_, _) => RevealIfScrollable();
-            ScrollChanged += (_, e) =>
-            {
-                if (e.HorizontalChange != 0 || e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0)
-                    RevealIfScrollable();
-            };
-        }
-
-        private void RevealIfScrollable()
-        {
-            if (ScrollableWidth > 0)
-                (_hint ??= new ScrollBarHint(this)).Reveal();
-        }
-
-        protected override void OnMouseWheel(MouseWheelEventArgs e)
-        {
-            // ScrollViewer consumes the wheel even with vertical scrolling disabled.
-            // Leave it unhandled so the enclosing Markdown viewport scrolls normally.
-        }
     }
 }
