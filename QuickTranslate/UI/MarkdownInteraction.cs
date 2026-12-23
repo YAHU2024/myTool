@@ -50,6 +50,7 @@ internal static class MarkdownInteraction
         // the template. FlowDocumentView then relays embedded/link MakeVisible
         // rectangles at (0,0). Use visual coordinates in parent-scrolled documents
         // so visible clicks stay put and offscreen keyboard targets still scroll.
+        MarkdownSelection.Attach(markdown);
         markdown.Loaded += UseVisualScrollCoordinates;
         // Replacing RichTextBox.Document reattaches its render scope and resets
         // the viewer without raising Loaded again.

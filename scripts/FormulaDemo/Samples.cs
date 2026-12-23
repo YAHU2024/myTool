@@ -47,7 +47,9 @@ internal static class Samples
 
         At dusk the sky cleared. 中文与 English、数字 2026、标点和括号（示例）混排。
 
-        从这里开始拖动，跨过空行选择下一段。
+        双击试试数据库、阅读体验、don't、in**ter**face 和 `get_user_name`。
+
+        三击这段文字的任意一行，检查是否选中了整个段落。也可以从这里开始拖动，跨过空行选择下一段。
 
         这是最后一段。试试双击选词、跨段复制和缩放窗口。
         """;
@@ -84,6 +86,7 @@ internal static class Samples
         ```
 
         ```python
+        user_name = "reader"
         print("A long line for testing narrow windows, text wrapping, selection and copying without losing characters.")
         ```
         """;
@@ -93,7 +96,7 @@ internal static class Samples
 
         | 日期 | 地点 | 温度 | 天气 | 备注 |
         | --- | --- | ---: | --- | --- |
-        | 周一 | 湖边 | 20°C | 晴 | 清晨无风 |
+        | 周一 | 湖边 | 20°C | 晴 | 湿度 65.5% |
         | 周二 | 山顶 | 13°C | 阴 | 一段可自动换行的长备注，用于检查窄窗口下的列宽 |
         | 周三 | 河谷 | 16°C | 雨 | sample_2026_0123456789 |
         """;

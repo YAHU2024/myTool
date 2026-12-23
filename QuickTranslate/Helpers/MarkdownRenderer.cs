@@ -3,6 +3,8 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using Markdig;
+using QuickTranslate.Core;
+using QuickTranslate.UI;
 using Markdig.Extensions.Tables;
 using Markdig.Extensions.Footnotes;
 using Markdig.Extensions.TaskLists;
@@ -366,6 +368,7 @@ internal static class MarkdownRenderer
             SelectionBrush = new SolidColorBrush(Color.FromRgb(0x4D, 0xB6, 0xAC)),
             SelectionOpacity = 0.45
         };
+        MarkdownSelection.Attach(text, code: true);
         var content = new DockPanel();
         content.Children.Add(header);
         var longest = code.Split('\n').Select(line => MeasureText(line.TrimEnd('\r'), text.Document.FontFamily, 13)).DefaultIfEmpty().Max();
@@ -599,6 +602,7 @@ internal static class MarkdownRenderer
                 case CodeInline code:
                     target.Add(new Run(code.Content)
                     {
+                        Tag = ReadingTextKind.Code,
                         FontFamily = new FontFamily("Consolas"),
                         Background = CodeBackground,
                         Foreground = TextBrush

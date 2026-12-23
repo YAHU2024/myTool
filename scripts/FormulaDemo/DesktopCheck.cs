@@ -81,6 +81,20 @@ internal static class DesktopCheck
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                     Require(thought.IsExpandedForTests);
                     Require((thought.ScrollViewerForTests.ScrollableHeight > 0) == (scene.Id != "short"));
+                    if (scene.Id == "thought")
+                    {
+                        var inner = thought.ScrollViewerForTests;
+                        var innerBar = (FrameworkElement)inner.Template.FindName("PART_VerticalScrollBar", inner);
+                        var pageBar = (FrameworkElement)page.Template.FindName("PART_VerticalScrollBar", page);
+                        Require(innerBar.IsVisible && pageBar.IsVisible &&
+                            innerBar.TranslatePoint(new Point(innerBar.ActualWidth, 0), window).X <
+                            pageBar.TranslatePoint(new Point(), window).X);
+                        page.ScrollToTop();
+                        inner.ScrollToTop();
+                        page.Tag = true;
+                        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                        Save(window, "thought");
+                    }
                 }
                 var host = window.MarkdownDocumentHost;
                 var blocks = host.Document.Blocks.OfType<BlockUIContainer>().Select(b => b.Child);

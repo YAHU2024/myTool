@@ -265,6 +265,7 @@ QuickTranslate/
 │   ├── ContentTypeDetector.cs                          # Smart content detection (Translation / Code / Term)
 │   ├── BrowserDetector.cs                              # Browser window awareness
 │   ├── TerminalDetector.cs                             # Terminal host awareness + copy-risk detection
+│   ├── ReadingSelection.cs                             # Word boundaries for reading selections
 │   ├── SelectionCapturePolicy.cs                       # Selection-copy safety policy
 │   ├── RecentSelectionCopyEvaluator.cs                 # Select-to-copy detection (OSC52 / copyOnSelection)
 │   ├── UiaCircuitBreaker.cs                            # UIA failure breaker and recovery
@@ -396,6 +397,7 @@ QuickTranslate/
 ├── UI/                    # User interface
 │   ├── FloatingWindow.xaml/.cs                         # Floating window (multi-mode / Markdown / TTS / pin)
 │   ├── MarkdownInteraction.cs                          # Markdown interaction helper
+│   ├── MarkdownSelection.cs                            # Markdown word and paragraph selection
 │   ├── RedDotWindow.xaml/.cs                           # Red-dot guidance window
 │   ├── ScreenshotSelectionWindow.xaml/.cs              # Single-monitor screenshot selection overlay
 │   ├── ScreenshotTranslationOverlayWindow.xaml/.cs     # Screenshot translation overlay window

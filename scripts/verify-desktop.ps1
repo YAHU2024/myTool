@@ -47,7 +47,7 @@ try {
             throw "Desktop verification failed ($($process.ExitCode)). $($errors.GetAwaiter().GetResult())"
         }
         Write-Output $output.GetAwaiter().GetResult()
-        foreach ($name in 'integrity', 'selection', 'wide-0', 'wide-1', 'wide-2', 'large', 'nested', 'code-end') {
+        foreach ($name in 'integrity', 'selection', 'wide-0', 'wide-1', 'wide-2', 'large', 'nested', 'code-end', 'thought') {
             $snapshot = Join-Path $exe.DirectoryName "preview-$name.png"
             if (!(Test-Path -LiteralPath $snapshot) -or (Get-Item -LiteralPath $snapshot).LastWriteTimeUtc -lt $process.StartTime.ToUniversalTime()) {
                 throw "Missing desktop snapshot for $name."

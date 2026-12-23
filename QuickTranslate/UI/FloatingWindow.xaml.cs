@@ -194,6 +194,8 @@ public partial class FloatingWindow : Window
         ConfigureRootMarkdownHost(MarkdownDocumentHost);
         ConfigureRootMarkdownHost(StreamingStableMarkdownHost);
         ConfigureRootMarkdownHost(StreamingActiveMarkdownHost);
+        MarkdownSelection.Attach(TranslationTextBlock);
+        MarkdownSelection.Attach(StreamingActiveTextHost);
         ConfigureStreamingPlainTextInteraction();
         CompositionTarget.Rendering += CompositionTarget_Rendering;
         Closed += FloatingWindow_Closed;
@@ -1422,7 +1424,9 @@ public partial class FloatingWindow : Window
         string text,
         Brush foreground,
         double fontSize,
-        Thickness? margin = null) => new()
+        Thickness? margin = null)
+    {
+        var host = new TextBox
         {
             Text = text,
             Foreground = foreground,
@@ -1443,6 +1447,9 @@ public partial class FloatingWindow : Window
             SelectionBrush = new SolidColorBrush(ConversationNodeStreamingColor),
             SelectionOpacity = 0.45
         };
+        MarkdownSelection.Attach(host);
+        return host;
+    }
 
     private RichTextBox CreateSelectableMarkdown(FlowDocument document, string automationName)
     {
