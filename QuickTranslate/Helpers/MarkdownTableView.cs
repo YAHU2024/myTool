@@ -10,8 +10,8 @@ internal sealed class MarkdownTableView : MarkdownScrollViewer
 {
     internal Table Table { get; }
     internal RichTextBox Host { get; }
-    internal double[] Widths { get; }
-    internal double[] Minimums { get; }
+    private double[] Widths { get; }
+    private double[] Minimums { get; }
     private bool _dirty;
 
     internal MarkdownTableView(Table table, double[] widths, double[] minimums, double fontSize)
@@ -24,6 +24,17 @@ internal sealed class MarkdownTableView : MarkdownScrollViewer
         Host = new RichTextBox { Document = document };
         MarkdownInteraction.ConfigureSelectableHost(Host, "表格");
         Content = Host;
+    }
+
+    internal void IncludeWidth(int index, double width, bool canWrap)
+    {
+        var preferred = Math.Clamp(Math.Ceiling(width), 54, 330);
+        var minimum = canWrap ? Math.Min(preferred, 164) : preferred;
+        if (preferred <= Widths[index] && minimum <= Minimums[index])
+            return;
+        Widths[index] = Math.Max(Widths[index], preferred);
+        Minimums[index] = Math.Max(Minimums[index], minimum);
+        InvalidateColumns();
     }
 
     internal void InvalidateColumns()

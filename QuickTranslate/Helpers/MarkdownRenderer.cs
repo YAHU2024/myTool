@@ -398,12 +398,13 @@ internal static class MarkdownRenderer
         double fontSize,
         bool isFinal)
     {
+        var depth = ContainerDepth(source);
         var list = new System.Windows.Documents.List
         {
             StartIndex = source.IsOrdered && int.TryParse(source.OrderedStart, out var start) && start > 0 ? start : 1,
             MarkerStyle = source.IsOrdered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
-            Margin = new Thickness(18, 2, 0, 7),
-            Padding = new Thickness(6, 0, 0, 0)
+            Margin = new Thickness(depth switch { < 3 => 18, < 7 => 6, _ => 0 }, 2, 0, 7),
+            Padding = new Thickness(depth < 7 ? 6 : 0, 0, 0, 0)
         };
         foreach (var child in source)
         {
@@ -416,13 +417,29 @@ internal static class MarkdownRenderer
         return list;
     }
 
+    private static int ContainerDepth(ContainerBlock block)
+    {
+        int depth = 0;
+        for (var parent = block.Parent; parent is not null; parent = parent.Parent)
+            if (parent is ListBlock or QuoteBlock)
+                depth++;
+        return depth;
+    }
+
     private static Section CreateQuote(QuoteBlock quote, List<MarkdownCodeBlock> codeBlocks, double fontSize, bool isFinal)
     {
         var section = new Section
         {
             Background = QuoteBackground,
             Foreground = MutedBrush,
-            Padding = new Thickness(12, 7, 10, 3),
+            BorderBrush = BorderBrush,
+            BorderThickness = new Thickness(2, 0, 0, 0),
+            Padding = ContainerDepth(quote) switch
+            {
+                < 3 => new Thickness(10, 7, 8, 3),
+                < 7 => new Thickness(5, 4, 2, 2),
+                _ => new Thickness(0)
+            },
             Margin = new Thickness(0, 4, 0, 8)
         };
         AppendBlocks(quote, section.Blocks, codeBlocks, fontSize, isFinal);
@@ -463,8 +480,9 @@ internal static class MarkdownRenderer
         var minimums = new double[columnCount];
         var group = new TableRowGroup();
         table.RowGroups.Add(group);
-        AppendTableRows(source, group, widths, minimums, codeBlocks, fontSize, isFinal, 0);
-        return new BlockUIContainer(new MarkdownTableView(table, widths, minimums, fontSize))
+        var view = new MarkdownTableView(table, widths, minimums, fontSize);
+        AppendTableRows(source, view, codeBlocks, fontSize, isFinal, 0);
+        return new BlockUIContainer(view)
         {
             Margin = new Thickness(0, 4, 0, 9)
         };
@@ -485,7 +503,7 @@ internal static class MarkdownRenderer
             {
                 while (group.Rows.Count > keepRows)
                     group.Rows.RemoveAt(group.Rows.Count - 1);
-                AppendTableRows(table, group, view.Widths, view.Minimums, [], fontSize, false, 1);
+                AppendTableRows(table, view, [], fontSize, false, 1);
             }
             view.InvalidateColumns();
             return true;
@@ -497,8 +515,8 @@ internal static class MarkdownRenderer
         }
     }
 
-    private static void AppendTableRows(Markdig.Extensions.Tables.Table source, TableRowGroup group,
-        double[] widths, double[] minimums, List<MarkdownCodeBlock> codeBlocks, double fontSize, bool isFinal, int skip)
+    private static void AppendTableRows(Markdig.Extensions.Tables.Table source, MarkdownTableView view,
+        List<MarkdownCodeBlock> codeBlocks, double fontSize, bool isFinal, int skip)
     {
         var family = new FontFamily(ConversationFontFamilyName);
         foreach (var sourceRow in source.OfType<Markdig.Extensions.Tables.TableRow>().Skip(skip))
@@ -508,7 +526,7 @@ internal static class MarkdownRenderer
                 FontWeight = sourceRow.IsHeader ? FontWeights.SemiBold : FontWeights.Normal,
                 Background = sourceRow.IsHeader ? QuoteBackground : Brushes.Transparent
             };
-            group.Rows.Add(row);
+            view.Table.RowGroups[0].Rows.Add(row);
             foreach (var sourceCell in sourceRow.OfType<Markdig.Extensions.Tables.TableCell>())
             {
                 var index = row.Cells.Count;
@@ -543,16 +561,16 @@ internal static class MarkdownRenderer
                         else if (pos.GetAdjacentElement(LogicalDirection.Forward) is MathFormulaView formula)
                         {
                             canWrap = false;
-                            line += Math.Clamp(formula.Source.Length * fontSize / 2, 36, 300);
+                            // TeX source length is a poor predictor for matrices and fractions.
+                            line += 54;
+                            formula.ImageReady += () => view.IncludeWidth(index, formula.ImageWidth!.Value + 22, false);
                         }
                         else if (pos.GetAdjacentElement(LogicalDirection.Forward) is LineBreak)
                             line = 0;
                         natural = Math.Max(natural, line);
                     }
                 }
-                var preferred = Math.Clamp(Math.Ceiling(natural) + 22, 54, 330);
-                widths[index] = Math.Max(widths[index], preferred);
-                minimums[index] = Math.Max(minimums[index], canWrap ? Math.Min(preferred, 164) : preferred);
+                view.IncludeWidth(index, natural + 22, canWrap);
             }
         }
     }

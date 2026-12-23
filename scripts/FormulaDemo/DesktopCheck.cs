@@ -82,6 +82,71 @@ internal static class DesktopCheck
                     Require(thought.IsExpandedForTests);
                     Require((thought.ScrollViewerForTests.ScrollableHeight > 0) == (scene.Id != "short"));
                 }
+                var host = window.MarkdownDocumentHost;
+                var blocks = host.Document.Blocks.OfType<BlockUIContainer>().Select(b => b.Child);
+                if (scene.Id is "integrity" or "selection" or "nested")
+                {
+                    var views = Formulas(host.Document).ToArray();
+                    Require(views.Length == (scene.Id switch { "selection" => 4, "integrity" => 1, _ => 0 }));
+                    await UntilAsync(() => views.All(view => view.Child is Image { Source: not null } or
+                        ScrollViewer { Content: Image { Source: not null } }));
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    if (scene.Id == "selection")
+                        Require(blocks.OfType<MarkdownTableView>().All(grid => grid.ScrollableWidth == 0));
+                    Save(window, scene.Id);
+                    host.SelectAll();
+                    Require(window.TryGetSecondarySelectionFromFocusedElement(host, out var text));
+                    text = text.ReplaceLineEndings("\n");
+                    if (scene.Id == "integrity")
+                        Require(text.Contains("GET /api/{id}/users/{userId}") && text.Contains("a < b && c > d") &&
+                            text.Contains("☑ 审核") && text.Contains("☐ 发布") && text.Contains("[3] 示例"));
+                    else if (scene.Id == "selection")
+                        Require(text.Contains("前文\n项\t值\nFOO\t$x$\nBAR\t2\nprint(123)\n后文") &&
+                            text.Contains("甲\n乙") && text.Contains("$|x|$"));
+                    else
+                        Require(text.Contains("层级12 内容") && text.Contains("graph TD") &&
+                            window.TranslationScroller.ScrollableWidth == 0);
+                    host.Selection.Select(host.Document.ContentStart, host.Document.ContentStart);
+                }
+                if (scene.Id == "wide")
+                {
+                    var grid = blocks.OfType<MarkdownTableView>().Single();
+                    foreach (int index in new[] { 0, 1, 2, 0 })
+                    {
+                        toolbar.Widths.SelectedIndex = index;
+                        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                        grid.ScrollToRightEnd();
+                        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                        var last = grid.Table.RowGroups[0].Rows[1].Cells.Last().Blocks.Last();
+                        var end = last.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
+                        var start = last.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+                        Require(grid.HorizontalOffset > 0 && window.TranslationScroller.ScrollableWidth == 0 &&
+                            Math.Abs(end.Y - start.Y) < 1 && end.X - grid.HorizontalOffset <= grid.ViewportWidth &&
+                            start.X > grid.HorizontalOffset);
+                        Save(window, $"wide-{index}");
+                    }
+                }
+                if (scene.Id == "large")
+                {
+                    Require(window.ExpandMarkdownButton.IsVisible &&
+                        blocks.OfType<MarkdownTableView>().Single().Table.RowGroups[0].Rows.Count == 41);
+                    Save(window, "large");
+                    window.ExpandMarkdownButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Require(!window.ExpandMarkdownButton.IsVisible && window.CopyTextForTests == scene.Text &&
+                        host.Document.Blocks.OfType<BlockUIContainer>().Select(b => b.Child)
+                            .OfType<MarkdownTableView>().Single().Table.RowGroups[0].Rows.Count == 256 &&
+                        new TextRange(host.Document.ContentStart, host.Document.ContentEnd).Text.TrimEnd().EndsWith("结束"));
+                }
+                if (scene.Id == "code")
+                {
+                    var code = blocks.OfType<Border>().Last();
+                    var scroll = ((DockPanel)code.Child).Children.OfType<MarkdownScrollViewer>().Single();
+                    scroll.ScrollToRightEnd();
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Require(scroll.HorizontalOffset > 0);
+                    Save(window, "code-end");
+                }
                 if (scene.Id == "mixed")
                     Save(window, "mixed");
             }
@@ -117,6 +182,18 @@ internal static class DesktopCheck
         {
             Console.Error.WriteLine($"Desktop check failed at {stage} ({error.GetType().Name}).");
             return 1;
+        }
+    }
+
+    private static IEnumerable<MathFormulaView> Formulas(FlowDocument document)
+    {
+        for (var pos = document.ContentStart; pos is not null; pos = pos.GetNextContextPosition(LogicalDirection.Forward))
+        {
+            if (pos.GetAdjacentElement(LogicalDirection.Forward) is MathFormulaView formula)
+                yield return formula;
+            else if (pos.GetAdjacentElement(LogicalDirection.Forward) is MarkdownTableView grid)
+                foreach (var child in Formulas(grid.Host.Document))
+                    yield return child;
         }
     }
 

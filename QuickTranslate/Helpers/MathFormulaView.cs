@@ -13,6 +13,8 @@ internal sealed class MathFormulaView : Decorator
     private readonly bool _display;
     private MathFormulaRenderer? _waitingFor;
     internal string Source { get; }
+    internal double? ImageWidth { get; private set; }
+    internal event Action? ImageReady;
 
     private MathFormulaView(string source, string tex, bool display)
     {
@@ -80,6 +82,8 @@ internal sealed class MathFormulaView : Decorator
             Stretch = Stretch.Fill,
             HorizontalAlignment = HorizontalAlignment.Center
         };
+        ImageWidth = Math.Min(image.Width, 300);
+        ImageReady?.Invoke();
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
         TextBlock.SetBaselineOffset(this, result.Baseline * scale);
         if (!_display && image.Width <= 300)

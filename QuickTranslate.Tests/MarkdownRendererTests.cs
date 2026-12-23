@@ -67,6 +67,33 @@ public sealed class MarkdownRendererTests
     }
 
     [Fact]
+    public void NestedListsBoundIndentationAndKeepFenceLanguagesCopyable()
+    {
+        RunInSta(() =>
+        {
+            var source = string.Join("\n", Enumerable.Range(0, 13).Select(i => new string(' ', 2 * i) + $"- item{i}"));
+            string[] languages = ["math", "latex", "mermaid"];
+            foreach (var language in languages)
+                source += $"\n\n```{language}\n$x$\n```";
+            var result = MarkdownRenderer.RenderDetailed(source, isFinal: true);
+            var current = result.Document.Blocks.FirstBlock;
+            double indent = 0;
+            int depth = 0;
+            while (current is System.Windows.Documents.List list)
+            {
+                depth++;
+                indent += list.Margin.Left + list.Padding.Left;
+                current = list.ListItems.FirstListItem!.Blocks.LastBlock;
+            }
+            Assert.Equal(13, depth);
+            Assert.True(indent <= 120);
+            Assert.Equal(languages, result.CodeBlocks.Select(code => code.Language));
+            Assert.All(result.CodeBlocks, code => Assert.Equal("$x$", code.Code));
+            return true;
+        });
+    }
+
+    [Fact]
     public void RenderDetailed_RendersCoreBlocksAndInlineFormatting()
     {
         const string markdown = """

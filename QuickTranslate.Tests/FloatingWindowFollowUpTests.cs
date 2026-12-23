@@ -389,6 +389,30 @@ public sealed class FloatingWindowFollowUpTests
     }
 
     [SkippableFact]
+    public void TableSelectionIsSharedByAnswersButThoughtsStayPrivate()
+    {
+        RunOnSta(window =>
+        {
+            var id = window.BeginReplacement();
+            const string source = "GET /{id}\n\n|项|值|\n|---|---|\n|FOO|$x$|\n\n";
+            var turn = new AnalysisFollowUpTurnState(1, "why", source, AnalysisFollowUpTurnStatus.Completed, 1);
+            window.SetSessionView(Guid.NewGuid(), ContentType.Analysis, Completed(source), Conversation([turn]));
+            window.BeginRootThought(id);
+            window.UpdateRootThought(id, source, false);
+            var thought = window.RootThoughtBlockForTests!.StableMarkdownHostForTests;
+            var panel = (StackPanel)((Border)window.AnalysisTurnsPanel.Children[0]).Child;
+            foreach (var host in new[] { window.MarkdownDocumentHost, panel.Children.OfType<RichTextBox>().Single(), thought })
+            {
+                host.SelectAll();
+                var selected = MarkdownInteraction.SelectionWithFormulas(host.Selection);
+                Assert.Contains("GET /{id}", selected);
+                Assert.Contains("FOO\t$x$", selected);
+                Assert.Equal(host != thought, window.TryGetSecondarySelectionFromFocusedElement(host, out _));
+            }
+        });
+    }
+
+    [SkippableFact]
     public void CompletedFollowUpMarkdown_DisablesUndoHistory()
     {
         RunOnSta(window =>
