@@ -189,7 +189,7 @@ dotnet run
 
 After launch, the app minimizes to the system tray automatically. Right-click the tray icon to configure it.
 
-Run `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` from the repository root to open the standalone formula demo. Press Esc to close it. The demo uses local examples and a separate WebView2 profile. No translation service is required.
+Run `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` for local Markdown samples, including math, code, tables and collapsible thoughts. Change the width or streaming speed, or open the synthetic log preview. Press Esc to close. The demo uses a separate WebView2 profile and requires no translation service. See the [desktop checklist](docs/UI_VALIDATION.md) (Chinese).
 
 Once translation is complete, you can switch the current target language from the floating window status bar. This change only applies to the current text session and remains after refreshes, mode changes, and current-session model switching. A newly selected text restores the automatic language decision. The model button lets you temporarily use a saved model without changing the global default in settings.
 
@@ -438,7 +438,8 @@ myTool/
 │   └── FeedbackWindowTests.cs          # Feedback window style-loading tests
 ├── installer/             # Inno Setup scripts + version.xml
 ├── scripts/               # Helper scripts
-│   └── FormulaDemo/                    # Standalone formula demo window
+│   ├── FormulaDemo/                    # Markdown demo and synthetic log preview
+│   └── verify-desktop.ps1              # Focused and full desktop verification
 ├── site/                  # GitHub Pages project site (static pages + assets)
 ├── docs/                  # Project documentation
 │   ├── images/                         # Documentation images
@@ -446,7 +447,8 @@ myTool/
 │   ├── PR_MERGE_GUIDE.md               # PR creation, review, and merge workflow
 │   ├── RELEASE.md                      # Release process
 │   ├── RELEASE_NOTES_NEXT.md           # Draft for next-release notes
-│   └── THIRD_PARTY_NOTICES.md          # Third-party notices
+│   ├── THIRD_PARTY_NOTICES.md          # Third-party notices
+│   └── UI_VALIDATION.md                # Desktop interaction checklist
 ├── .gitignore             # Ignore rules
 ├── CONTRIBUTING.md        # Contribution guide
 ├── LICENSE

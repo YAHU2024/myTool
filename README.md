@@ -190,7 +190,7 @@ dotnet run
 
 启动后自动最小化到系统托盘，右键托盘图标即可开始配置。
 
-在仓库根目录运行 `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` 可打开独立公式演示，按 Esc 关闭。演示使用本地样例和独立的 WebView2 数据目录，无需配置翻译服务。
+运行 `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` 打开本地 Markdown 演示。可切换公式、代码、表格、思考链等样例，调整宽度和流式播放速度，或打开模拟日志。按 Esc 关闭。演示使用独立 WebView2 目录，无需配置翻译服务。详见[桌面验收清单](docs/UI_VALIDATION.md)。
 
 划词翻译完成后，可在悬浮窗底部状态栏切换当前目标语言；该选择只对当前文本会话生效，并在刷新、模式往返和当前会话模型切换后保持，新选中文本会恢复自动判断。模型按钮可以临时换用已保存方案，同样不会修改设置中的全局默认模型。解析已有追问时，切换模型会保留根解析和已完成对话，仅用于后续追问。若完整结果与原文高度一致，悬浮窗会保留正文并给出提示，但该结果不会写入缓存或翻译历史，也不会触发静默重试或自动换模型。
 
@@ -437,7 +437,8 @@ myTool/
 │   └── FeedbackWindowTests.cs          # 反馈窗口样式加载测试
 ├── installer/             # Inno Setup 安装脚本 + version.xml
 ├── scripts/               # 辅助脚本
-│   └── FormulaDemo/                    # 独立公式演示窗口
+│   ├── FormulaDemo/                    # Markdown 演示和模拟日志预览
+│   └── verify-desktop.ps1              # 桌面专项与全量验证
 ├── site/                  # GitHub Pages 项目站点（静态页 + 素材）
 ├── docs/                  # 项目文档
 │   ├── images/                         # 文档配图
@@ -445,7 +446,8 @@ myTool/
 │   ├── PR_MERGE_GUIDE.md               # PR 创建、审批与合并流程
 │   ├── RELEASE.md                      # 发布流程文档
 │   ├── RELEASE_NOTES_NEXT.md           # 下一版本发布说明草稿
-│   └── THIRD_PARTY_NOTICES.md          # 第三方依赖声明
+│   ├── THIRD_PARTY_NOTICES.md          # 第三方依赖声明
+│   └── UI_VALIDATION.md                # 桌面交互验收清单
 ├── .gitignore             # Git 忽略规则
 ├── CONTRIBUTING.md        # 贡献指南
 ├── LICENSE
