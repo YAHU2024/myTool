@@ -40,7 +40,6 @@ internal static class MarkdownInteraction
         markdown.SelectionBrush = new System.Windows.Media.SolidColorBrush(
             System.Windows.Media.Color.FromRgb(0x4D, 0xB6, 0xAC));
         markdown.SelectionOpacity = 0.45;
-        markdown.Cursor = System.Windows.Input.Cursors.IBeam;
         AutomationProperties.SetName(markdown, automationName);
         AttachActions(markdown);
     }

@@ -1342,6 +1342,124 @@ public sealed class FloatingWindowFollowUpTests
         });
     }
 
+    [SkippableFact]
+    public void ReadingCursor_UsesTextBoundsAndLeavesInteractiveElementsAlone()
+    {
+        RunOnSta(window =>
+        {
+            window.Opacity = 0;
+            window.Topmost = false;
+            window.SuspendAutoHide();
+            window.BeginReplacement();
+            window.SetSessionView(Guid.NewGuid(), ContentType.Translation, Completed("**正文**\n\n[链接](https://example.com)"));
+            window.IsHitTestVisible = true;
+            window.Show();
+            PumpDispatcher();
+            var page = window.TranslationScroller;
+            var rich = window.MarkdownDocumentHost;
+            var first = Assert.IsType<Paragraph>(rich.Document.Blocks.FirstBlock);
+            var second = Assert.IsType<Paragraph>(rich.Document.Blocks.LastBlock);
+            var line = first.ContentStart.GetInsertionPosition(LogicalDirection.Forward).GetCharacterRect(LogicalDirection.Forward);
+            var link = Assert.IsType<Hyperlink>(second.Inlines.FirstInline);
+            var next = link.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+            var middle = line.Top + line.Height / 2;
+            Assert.Same(Cursors.IBeam, CursorAt(rich, line.Left + 2, middle));
+            Assert.Same(Cursors.Arrow, CursorAt(rich, rich.ActualWidth - 20, middle));
+            Assert.Same(Cursors.Arrow, CursorAt(rich, line.Left + 2, (line.Bottom + next.Top) / 2));
+            Assert.Null(CursorAt(rich, next.Left + 2, next.Top + next.Height / 2));
+            Assert.Null(window.ReadingCursor(window.FollowUpTextBox, default));
+
+            rich.Visibility = Visibility.Collapsed;
+            var plain = window.TranslationTextBlock;
+            plain.Visibility = Visibility.Visible;
+            plain.Text = "正文";
+            PumpDispatcher();
+            var start = plain.GetRectFromCharacterIndex(0);
+            Assert.Same(Cursors.IBeam, CursorAt(plain, start.Left + 2, start.Top + start.Height / 2));
+            Assert.Same(Cursors.Arrow, CursorAt(plain, plain.ActualWidth - 20, start.Top + start.Height / 2));
+
+            Cursor? CursorAt(Control host, double x, double y)
+            {
+                var point = host.TranslatePoint(new Point(x, y), page);
+                var hit = page.InputHitTest(point) as DependencyObject;
+                Assert.True(hit != null, $"Point {point}, page {page.RenderSize}, host {host.RenderSize}, line {line}, next {next}");
+                return window.ReadingCursor(hit, point);
+            }
+        });
+    }
+
+    [SkippableFact]
+    public void ExpandedThought_WheelScrollsShortContentThroughAndLongContentToItsBoundary()
+    {
+        RunOnSta(window =>
+        {
+            window.Opacity = 0;
+            window.Topmost = false;
+            window.SuspendAutoHide();
+            var id = window.BeginReplacement();
+            var longText = string.Concat(Enumerable.Repeat("**paragraph**\n\n", 45));
+            window.SetSessionView(Guid.NewGuid(), ContentType.Analysis, Completed(longText));
+            window.BeginRootThought(id);
+            window.UpdateRootThought(id, "short", false);
+            window.CompleteRootThought(id, false);
+            window.IsHitTestVisible = true;
+            window.Show();
+            var thought = Assert.IsType<ThoughtBlockView>(window.RootThoughtBlockForTests);
+            thought.ToggleButtonForTests.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var page = window.TranslationScroller;
+            var inner = thought.ScrollViewerForTests;
+            PumpDispatcher();
+            page.ScrollToHome();
+            PumpDispatcher();
+            Assert.True(thought.IsExpandedForTests);
+            Assert.True(page.ScrollableHeight > 0);
+            Assert.Equal(0, inner.ScrollableHeight);
+            Wheel(inner, -120);
+            Assert.True(page.VerticalOffset > 0, "A short thought must let the answer scroll.");
+            Wheel(inner, 120);
+            Assert.Equal(0, page.VerticalOffset);
+
+            window.BeginRootThought(id);
+            window.UpdateRootThought(id, longText, false);
+            window.CompleteRootThought(id, false);
+            thought = Assert.IsType<ThoughtBlockView>(window.RootThoughtBlockForTests);
+            thought.ToggleButtonForTests.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpDispatcher();
+            inner = thought.ScrollViewerForTests;
+            inner.ScrollToHome();
+            page.ScrollToHome();
+            PumpDispatcher();
+            Assert.True(inner.ScrollableHeight > 0);
+            Wheel(inner, -120);
+            Assert.True(inner.VerticalOffset > 0);
+            Assert.Equal(0, page.VerticalOffset);
+            inner.ScrollToBottom();
+            PumpDispatcher();
+            Wheel(inner, -120);
+            Assert.True(page.VerticalOffset > 0);
+            inner.ScrollToHome();
+            PumpDispatcher();
+            Wheel(inner, 120);
+            Assert.Equal(0, page.VerticalOffset);
+        });
+
+        static void Wheel(ScrollViewer viewer, int delta)
+        {
+            var target = Assert.IsAssignableFrom<IInputElement>(viewer.InputHitTest(new Point(12, 9)));
+            var args = new MouseWheelEventArgs(Mouse.PrimaryDevice, Environment.TickCount, delta)
+            {
+                RoutedEvent = Mouse.PreviewMouseWheelEvent
+            };
+            target.RaiseEvent(args);
+            if (!args.Handled)
+            {
+                args.RoutedEvent = Mouse.MouseWheelEvent;
+                target.RaiseEvent(args);
+            }
+            PumpDispatcher();
+        }
+    }
+
     private static void RunOnSta(Action<FloatingWindow> assertion)
     {
         Skip.If(IsRunningOnCI, "WPF window tests require a real message pump, unavailable on headless CI.");

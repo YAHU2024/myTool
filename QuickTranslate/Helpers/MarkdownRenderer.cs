@@ -320,8 +320,7 @@ internal static class MarkdownRenderer
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             SelectionBrush = new SolidColorBrush(Color.FromRgb(0x4D, 0xB6, 0xAC)),
-            SelectionOpacity = 0.45,
-            Cursor = System.Windows.Input.Cursors.IBeam
+            SelectionOpacity = 0.45
         };
         var content = new DockPanel();
         content.Children.Add(header);

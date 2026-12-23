@@ -381,6 +381,7 @@ QuickTranslate/
 │   ├── MathMarkdown.cs                                 # Markdown 数学公式识别
 │   ├── MathFormulaRenderer.cs                          # 离线 MathJax 公式排版与缓存
 │   ├── MathFormulaView.cs                              # 数学公式显示与源码复制
+│   ├── ScrollBarHint.cs                                # 细滚动条临时显示与自动隐藏
 │   ├── StreamingMarkdownRenderer.cs                    # 流式 Markdown 渲染器
 │   ├── CodeSyntaxHighlighter.cs                        # 围栏代码块本地语法高亮
 │   ├── Win32Api.cs                                     # Win32 P/Invoke 声明

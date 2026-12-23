@@ -382,6 +382,7 @@ QuickTranslate/
 │   ├── MathMarkdown.cs                                 # Markdown math parsing
 │   ├── MathFormulaRenderer.cs                          # Offline MathJax rendering and cache
 │   ├── MathFormulaView.cs                              # Formula layout and LaTeX copy
+│   ├── ScrollBarHint.cs                                # Temporary reveal and auto-hide for thin scrollbars
 │   ├── StreamingMarkdownRenderer.cs                    # Streaming Markdown renderer
 │   ├── CodeSyntaxHighlighter.cs                        # Local code-block syntax highlighting
 │   ├── Win32Api.cs                                     # Win32 P/Invoke declarations

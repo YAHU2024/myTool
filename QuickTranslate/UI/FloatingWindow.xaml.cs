@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -36,7 +37,7 @@ public partial class FloatingWindow : Window
     private static readonly TimeSpan StreamingScrollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan StreamingPositionInterval = TimeSpan.FromMilliseconds(125);
     private readonly DispatcherTimer _autoHideTimer;
-    private readonly DispatcherTimer _scrollBarHideTimer;
+    private readonly ScrollBarHint _scrollBarHint;
     private readonly LatestPresentationCoordinator _presentations = new();
     private readonly AutoScrollController _autoScroll = new();
     private readonly StreamingCompositionMetrics _rootCompositionMetrics = new();
@@ -232,12 +233,8 @@ public partial class FloatingWindow : Window
         StatusMessageBar.LostKeyboardFocus += (_, _) => _statusScrollStoryboard?.Resume(this);
         Activated += (_, _) => _statusScrollStoryboard?.Resume(this);
 
-        _scrollBarHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.2) };
-        _scrollBarHideTimer.Tick += (_, _) =>
-        {
-            _scrollBarHideTimer.Stop();
-            TranslationScroller.Tag = false;
-        };
+        _scrollBarHint = new ScrollBarHint(TranslationScroller);
+        TranslationScroller.AddHandler(Mouse.QueryCursorEvent, new QueryCursorEventHandler(ReadingArea_QueryCursor), handledEventsToo: true);
 
         MouseEnter += (_, _) =>
         {
@@ -396,8 +393,6 @@ public partial class FloatingWindow : Window
     {
         _ = StopTtsAsync();
         EndDragging(resetAutoHideTimer: false);
-        _scrollBarHideTimer.Stop();
-        TranslationScroller.Tag = false;
         _userMoved = false;
         _userResized = false;
         _isSystemSizing = false;
@@ -628,7 +623,7 @@ public partial class FloatingWindow : Window
             return;
 
         _clickedConversationNodeKey = null;
-        RevealScrollBarTemporarily();
+        _scrollBarHint.Reveal();
         if (wheelDelta > 0)
             _autoScroll.PauseForUpwardNavigation();
 
@@ -1443,8 +1438,7 @@ public partial class FloatingWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             SelectionBrush = new SolidColorBrush(ConversationNodeStreamingColor),
-            SelectionOpacity = 0.45,
-            Cursor = Cursors.IBeam
+            SelectionOpacity = 0.45
         };
 
     private RichTextBox CreateSelectableMarkdown(FlowDocument document, string automationName)
@@ -1464,8 +1458,7 @@ public partial class FloatingWindow : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             SelectionBrush = new SolidColorBrush(ConversationNodeStreamingColor),
-            SelectionOpacity = 0.45,
-            Cursor = Cursors.IBeam
+            SelectionOpacity = 0.45
         };
         AutomationProperties.SetName(markdown, automationName);
         MarkdownInteraction.AttachActions(markdown);
@@ -2062,10 +2055,44 @@ public partial class FloatingWindow : Window
         ResumeAutoHide();
     }
 
+    private void ReadingArea_QueryCursor(object sender, QueryCursorEventArgs e)
+    {
+        // TextBoxBase can claim the cursor even for embedded controls and line padding.
+        if (ReadingCursor(e.OriginalSource as DependencyObject, e.GetPosition(TranslationScroller)) is { } cursor)
+        {
+            e.Cursor = cursor;
+            e.Handled = true;
+        }
+    }
+
+    internal Cursor? ReadingCursor(DependencyObject? source, Point point)
+    {
+        for (var current = source; current is not null && current != TranslationScroller; current = GetParent(current))
+        {
+            switch (current)
+            {
+                case MathFormulaView or ScrollBar or Thumb:
+                    return Cursors.Arrow;
+                case Hyperlink or Button:
+                    return null;
+                case RichTextBox { IsReadOnly: true } rich:
+                    var position = rich.GetPositionFromPoint(TranslationScroller.TranslatePoint(point, rich), snapToText: false);
+                    return position is not null &&
+                        (position.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text ||
+                         position.GetPointerContext(LogicalDirection.Backward) == TextPointerContext.Text)
+                        ? Cursors.IBeam : Cursors.Arrow;
+                case TextBox { IsReadOnly: true } text:
+                    var index = text.GetCharacterIndexFromPoint(TranslationScroller.TranslatePoint(point, text), snapToText: false);
+                    return index >= 0 && index < text.Text.Length ? Cursors.IBeam : Cursors.Arrow;
+            }
+        }
+        return null;
+    }
+
     private void TranslationScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
         _clickedConversationNodeKey = null;
-        RevealScrollBarTemporarily();
+        _scrollBarHint.Reveal();
         if (e.Delta > 0)
         {
             _autoScroll.PauseForUpwardNavigation();
@@ -2080,7 +2107,7 @@ public partial class FloatingWindow : Window
             _clickedConversationNodeKey = null;
 
         if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End)
-            RevealScrollBarTemporarily();
+            _scrollBarHint.Reveal();
 
         if (e.Key is Key.Up or Key.PageUp or Key.Home)
         {
@@ -2116,7 +2143,7 @@ public partial class FloatingWindow : Window
         if (e.VerticalChange == 0)
             return;
 
-        RevealScrollBarTemporarily();
+        _scrollBarHint.Reveal();
         _autoScroll.OnUserScrollPositionChanged(TranslationScroller.VerticalOffset, TranslationScroller.ViewportHeight, TranslationScroller.ExtentHeight);
         UpdateAutoScrollAffordance();
         RaiseScrollStateChanged();
@@ -2170,13 +2197,6 @@ public partial class FloatingWindow : Window
             return;
 
         ScrollStateChanged?.Invoke(_sessionId, _activeMode, TranslationScroller.VerticalOffset, _autoScroll.IsAutoScrollEnabled);
-    }
-
-    private void RevealScrollBarTemporarily()
-    {
-        TranslationScroller.Tag = true;
-        _scrollBarHideTimer.Stop();
-        _scrollBarHideTimer.Start();
     }
 
     private void UpdateAutoScrollAffordance()

@@ -123,8 +123,7 @@ internal sealed class ThoughtBlockView
             Padding = new Thickness(8, 0, 8, 8),
             IsHitTestVisible = true,
             SelectionBrush = new SolidColorBrush(Color.FromRgb(0x4D, 0xB6, 0xAC)),
-            SelectionOpacity = 0.45,
-            Cursor = Cursors.IBeam
+            SelectionOpacity = 0.45
         };
         _activeHost = CreateMarkdownHost("思考内容");
         _markdownHosts = [_stableHost, _activeHost];
@@ -412,22 +411,19 @@ internal sealed class ThoughtBlockView
 
     private void ScrollViewer_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (_scrollViewer.ScrollableHeight > 0)
+        // A short thought is at both boundaries. Its ScrollViewer would otherwise
+        // consume the wheel even when it has no vertical range.
+        var atTop = _scrollViewer.VerticalOffset <= 1;
+        var atBottom = _scrollViewer.VerticalOffset >= _scrollViewer.ScrollableHeight - 1;
+        if ((e.Delta > 0 ? atTop : atBottom) && BoundaryWheelRequested is { } scrollOuter)
         {
-            var atTop = _scrollViewer.VerticalOffset <= 1;
-            var atBottom = _scrollViewer.VerticalOffset >= _scrollViewer.ScrollableHeight - 1;
-            if (e.Delta > 0 ? atTop : atBottom)
-            {
-                BoundaryWheelRequested?.Invoke(e.Delta);
-                e.Handled = true;
-                return;
-            }
+            scrollOuter(e.Delta);
+            e.Handled = true;
+            return;
         }
 
         if (e.Delta > 0)
             _autoFollow = false;
-        else if (_scrollViewer.VerticalOffset >= _scrollViewer.ScrollableHeight - 1)
-            _autoFollow = true;
     }
 
     private void ScrollViewer_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>

@@ -19,7 +19,7 @@ internal sealed class MathFormulaView : Decorator
         _tex = tex;
         _display = display;
         Child = new TextBlock { Text = source, TextWrapping = TextWrapping.Wrap };
-        ToolTip = source;
+        Cursor = Cursors.Arrow;
         AutomationProperties.SetName(this, source);
         var copy = new MenuItem { Header = "复制 LaTeX" };
         copy.Click += (_, _) =>
@@ -85,6 +85,25 @@ internal sealed class MathFormulaView : Decorator
 
     private sealed class FormulaScrollViewer : ScrollViewer
     {
+        private ScrollBarHint? _hint;
+
+        public FormulaScrollViewer()
+        {
+            PreviewMouseMove += (_, _) => RevealIfScrollable();
+            LostMouseCapture += (_, _) => RevealIfScrollable();
+            ScrollChanged += (_, e) =>
+            {
+                if (e.HorizontalChange != 0 || e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0)
+                    RevealIfScrollable();
+            };
+        }
+
+        private void RevealIfScrollable()
+        {
+            if (ScrollableWidth > 0)
+                (_hint ??= new ScrollBarHint(this)).Reveal();
+        }
+
         protected override void OnMouseWheel(MouseWheelEventArgs e)
         {
             // ScrollViewer consumes the wheel even with vertical scrolling disabled.

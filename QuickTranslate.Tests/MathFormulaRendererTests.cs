@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -167,10 +170,46 @@ public sealed class MathFormulaRendererTests
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 var horizontalOffset = wideViewer.HorizontalOffset;
                 Assert.True(horizontalOffset > 0);
+                var bar = Assert.IsType<ScrollBar>(wideViewer.Template.FindName("PART_HorizontalScrollBar", wideViewer));
+                var track = Assert.IsType<Track>(bar.Template.FindName("PART_Track", bar));
+                Assert.Equal(Orientation.Horizontal, track.Orientation);
+                Assert.False(track.IsDirectionReversed);
+                var thumb = track.Thumb;
+                Assert.Equal(4, thumb.ActualHeight - thumb.Padding.Top - thumb.Padding.Bottom);
+                Assert.Same(window.FindResource("Win11Thumb"), track.Thumb.Style);
+                AssertArrow(thumb);
+                Assert.Equal(1, bar.Opacity);
+                var hidden = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var opacity = DependencyPropertyDescriptor.FromProperty(UIElement.OpacityProperty, typeof(ScrollBar));
+                void OnOpacityChanged(object? sender, EventArgs e)
+                {
+                    if (bar.Opacity == 0)
+                        hidden.TrySetResult();
+                }
+                opacity.AddValueChanged(bar, OnOpacityChanged);
+                try { await hidden.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+                finally { opacity.RemoveValueChanged(bar, OnOpacityChanged); }
+                wideViewer.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+                {
+                    RoutedEvent = Mouse.PreviewMouseMoveEvent
+                });
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Assert.Equal(1, bar.Opacity);
+                thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+                thumb.RaiseEvent(new DragDeltaEventArgs(-24, 0) { RoutedEvent = Thumb.DragDeltaEvent });
+                thumb.RaiseEvent(new DragCompletedEventArgs(-24, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Assert.True(wideViewer.HorizontalOffset < horizontalOffset);
+                horizontalOffset = wideViewer.HorizontalOffset;
+                Assert.True(horizontalOffset > 0);
 
                 foreach (var view in formulas.Append((MathFormulaView)inline.Child))
                 {
                     var image = Assert.IsType<Image>(view.Child is ScrollViewer viewer ? viewer.Content : view.Child);
+                    Assert.Null(view.ToolTip);
+                    Assert.Equal(view.Source, AutomationProperties.GetName(view));
+                    Assert.Equal("复制 LaTeX", Assert.IsType<MenuItem>(view.ContextMenu.Items[0]).Header);
+                    AssertArrow(image);
                     var before = page.VerticalOffset;
                     RaiseWheel(image, -120);
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -187,6 +226,17 @@ public sealed class MathFormulaRendererTests
                 window.Close();
             }
         });
+    }
+
+    private static void AssertArrow(UIElement target)
+    {
+        var args = new QueryCursorEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
+        {
+            RoutedEvent = Mouse.QueryCursorEvent,
+            Cursor = Cursors.IBeam
+        };
+        target.RaiseEvent(args);
+        Assert.Same(Cursors.Arrow, args.Cursor);
     }
 
     private static void RaiseWheel(UIElement target, int delta)
