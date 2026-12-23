@@ -10,14 +10,15 @@ internal sealed class MarkdownTableView : MarkdownScrollViewer
 {
     internal Table Table { get; }
     internal RichTextBox Host { get; }
-    private readonly double[] _widths;
-    private readonly double[] _minimums;
+    internal double[] Widths { get; }
+    internal double[] Minimums { get; }
+    private bool _dirty;
 
     internal MarkdownTableView(Table table, double[] widths, double[] minimums, double fontSize)
     {
         Table = table;
-        _widths = widths;
-        _minimums = minimums;
+        Widths = widths;
+        Minimums = minimums;
         var document = MarkdownRenderer.CreateDocument(fontSize);
         document.Blocks.Add(table);
         Host = new RichTextBox { Document = document };
@@ -25,19 +26,26 @@ internal sealed class MarkdownTableView : MarkdownScrollViewer
         Content = Host;
     }
 
+    internal void InvalidateColumns()
+    {
+        _dirty = true;
+        InvalidateMeasure();
+    }
+
     protected override Size MeasureOverride(Size constraint)
     {
         // WPF reserves a small inset on both sides of a RichTextBox.
-        var natural = _widths.Sum() + 12;
-        var minimum = _minimums.Sum() + 12;
+        var natural = Widths.Sum() + 12;
+        var minimum = Minimums.Sum() + 12;
         var width = double.IsFinite(constraint.Width) ? Math.Max(minimum, constraint.Width) : natural;
-        if (Host.Width != width)
+        if (_dirty || Host.Width != width)
         {
+            _dirty = false;
             Host.Width = width;
-            var extra = Math.Max(0, width - natural) / _widths.Length;
+            var extra = Math.Max(0, width - natural) / Widths.Length;
             var fraction = natural <= width ? 1 : (width - minimum) / (natural - minimum);
-            for (int i = 0; i < _widths.Length; i++)
-                Table.Columns[i].Width = new GridLength(_minimums[i] + (_widths[i] - _minimums[i]) * fraction + extra);
+            for (int i = 0; i < Widths.Length; i++)
+                Table.Columns[i].Width = new GridLength(Minimums[i] + (Widths[i] - Minimums[i]) * fraction + extra);
         }
         return base.MeasureOverride(constraint);
     }

@@ -720,7 +720,7 @@ public partial class FloatingWindow : Window
             ? analysisConversation ?? AnalysisConversationState.Empty()
             : AnalysisConversationState.Empty();
         RestoreRootThoughtForCurrentMode();
-        _isMarkdownExpanded = false;
+        _isMarkdownExpanded = _isMarkdownExpanded && isSameView && state.Status != ModeResultStatus.Loading;
         var preserveStreamingPreview =
             isSameView &&
             state.Status == ModeResultStatus.Cancelled &&
@@ -1054,7 +1054,7 @@ public partial class FloatingWindow : Window
             : MarkdownRenderer.ConversationFontSize;
         _streamingMarkdown ??= new StreamingMarkdownRenderer(
             fontSize,
-            MarkdownRenderer.DefaultMaxDisplayCharacters,
+            _isMarkdownExpanded ? int.MaxValue : MarkdownRenderer.DefaultMaxDisplayCharacters,
             separateActiveDocument: true);
         if (!_streamingMarkdown.Update(_rawText))
         {
@@ -1088,6 +1088,7 @@ public partial class FloatingWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         StreamingMarkdownHost.Visibility = Visibility.Visible;
+        ExpandMarkdownButton.Content = "展开全文";
         ExpandMarkdownButton.Visibility = _streamingMarkdown.IsCollapsed ? Visibility.Visible : Visibility.Collapsed;
         _rootCompositionMetrics.RequestFrame();
     }
@@ -1116,6 +1117,8 @@ public partial class FloatingWindow : Window
         TranslationTextBlock.Visibility = Visibility.Collapsed;
         ReleaseStreamingMarkdownHosts();
         MarkdownDocumentHost.Visibility = Visibility.Visible;
+        ExpandMarkdownButton.Content = result.HiddenTableRows > 0
+            ? $"展开全文（表格剩余 {result.HiddenTableRows} 行）" : "展开全文";
         ExpandMarkdownButton.Visibility = result.IsCollapsed ? Visibility.Visible : Visibility.Collapsed;
         EnsureFooterFitsWindow();
         UpdateLayout();
@@ -1803,8 +1806,24 @@ public partial class FloatingWindow : Window
 
     private void ExpandMarkdownButton_Click(object sender, RoutedEventArgs e)
     {
+        if (StreamingMarkdownHost.Visibility == Visibility.Visible)
+        {
+            _isMarkdownExpanded = true;
+            _streamingMarkdown = null;
+            ShowStreamingMarkdown();
+            return;
+        }
+
+        var offset = TranslationScroller.VerticalOffset;
+        var tableOffsets = MarkdownDocumentHost.Document.Blocks.OfType<BlockUIContainer>()
+            .Select(block => block.Child).OfType<MarkdownTableView>().Select(table => table.HorizontalOffset).ToArray();
         _isMarkdownExpanded = true;
         ShowCompletedMarkdown();
+        var tables = MarkdownDocumentHost.Document.Blocks.OfType<BlockUIContainer>()
+            .Select(block => block.Child).OfType<MarkdownTableView>();
+        foreach (var (table, scroll) in tables.Zip(tableOffsets))
+            table.ScrollToHorizontalOffset(scroll);
+        RestoreScrollState(offset, autoScrollEnabled: false);
     }
 
     private void ResetForReplacement(ThoughtResetScope resetScope)

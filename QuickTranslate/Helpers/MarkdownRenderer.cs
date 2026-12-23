@@ -24,7 +24,8 @@ internal sealed record MarkdownRenderResult(
     IReadOnlyList<MarkdownCodeBlock> CodeBlocks,
     bool IsCollapsed,
     bool UsedPlainTextFallback,
-    Exception? Error);
+    Exception? Error,
+    int HiddenTableRows = 0);
 
 internal static class MarkdownRenderer
 {
@@ -59,7 +60,7 @@ internal static class MarkdownRenderer
             throw new ArgumentOutOfRangeException(nameof(fontSize));
 
         var markdown = Markdown.Parse(rawText, Pipeline);
-        var displayedRawText = GetDisplayText(rawText, markdown, maxDisplayCharacters);
+        var displayedRawText = GetDisplayText(rawText, markdown, maxDisplayCharacters, out var hiddenRows);
         var document = CreateDocument(fontSize);
         var codeBlocks = new List<MarkdownCodeBlock>();
         var displayedMarkdown = displayedRawText.Length == rawText.Length
@@ -73,7 +74,8 @@ internal static class MarkdownRenderer
             codeBlocks.AsReadOnly(),
             displayedRawText.Length != rawText.Length,
             false,
-            null);
+            null,
+            hiddenRows);
     }
 
     public static bool TryRender(
@@ -114,8 +116,9 @@ internal static class MarkdownRenderer
         return valid;
     }
 
-    private static string GetDisplayText(string rawText, MarkdownDocument markdown, int maxDisplayCharacters)
+    private static string GetDisplayText(string rawText, MarkdownDocument markdown, int maxDisplayCharacters, out int hiddenRows)
     {
+        hiddenRows = 0;
         if (rawText.Length <= maxDisplayCharacters)
             return rawText;
 
@@ -123,7 +126,23 @@ internal static class MarkdownRenderer
         foreach (var block in markdown)
         {
             if (block.Span.End >= maxDisplayCharacters)
+            {
+                // Use the physical end of a complete row. Markdig row spans can omit
+                // the final pipe, which matters for empty and escaped trailing fields.
+                if (block is Markdig.Extensions.Tables.Table table)
+                {
+                    const int previewRows = 40;
+                    for (int i = Math.Min(previewRows, table.Count - 1); i > 0; i--)
+                    {
+                        var end = rawText.IndexOfAny(['\r', '\n'], table[i].Span.End);
+                        if (end <= 0 || end > maxDisplayCharacters)
+                            continue;
+                        hiddenRows = table.Count - i - 1;
+                        return rawText[..end];
+                    }
+                }
                 break;
+            }
             finalEnd = block.Span.End;
         }
 
@@ -442,10 +461,47 @@ internal static class MarkdownRenderer
 
         var widths = new double[columnCount];
         var minimums = new double[columnCount];
-        var family = new FontFamily(ConversationFontFamilyName);
         var group = new TableRowGroup();
         table.RowGroups.Add(group);
-        foreach (var sourceRow in source.OfType<Markdig.Extensions.Tables.TableRow>())
+        AppendTableRows(source, group, widths, minimums, codeBlocks, fontSize, isFinal, 0);
+        return new BlockUIContainer(new MarkdownTableView(table, widths, minimums, fontSize))
+        {
+            Margin = new Thickness(0, 4, 0, 9)
+        };
+    }
+
+    internal static bool TryUpdateTable(MarkdownTableView view, string fragment, int keepRows, int expectedRows, double fontSize)
+    {
+        try
+        {
+            var markdown = Markdown.Parse(fragment, Pipeline);
+            if (markdown is not [Markdig.Extensions.Tables.Table table] ||
+                table.Count != expectedRows + 1 ||
+                table.Any(row => row is not Markdig.Extensions.Tables.TableRow cells || cells.Count != view.Table.Columns.Count))
+                return false;
+
+            var group = view.Table.RowGroups[0];
+            using (view.Host.DeclareChangeBlock())
+            {
+                while (group.Rows.Count > keepRows)
+                    group.Rows.RemoveAt(group.Rows.Count - 1);
+                AppendTableRows(table, group, view.Widths, view.Minimums, [], fontSize, false, 1);
+            }
+            view.InvalidateColumns();
+            return true;
+        }
+        catch (Exception)
+        {
+            // The caller immediately rebuilds the complete tail or falls back to plain text.
+            return false;
+        }
+    }
+
+    private static void AppendTableRows(Markdig.Extensions.Tables.Table source, TableRowGroup group,
+        double[] widths, double[] minimums, List<MarkdownCodeBlock> codeBlocks, double fontSize, bool isFinal, int skip)
+    {
+        var family = new FontFamily(ConversationFontFamilyName);
+        foreach (var sourceRow in source.OfType<Markdig.Extensions.Tables.TableRow>().Skip(skip))
         {
             var row = new System.Windows.Documents.TableRow
             {
@@ -499,10 +555,6 @@ internal static class MarkdownRenderer
                 minimums[index] = Math.Max(minimums[index], canWrap ? Math.Min(preferred, 164) : preferred);
             }
         }
-        return new BlockUIContainer(new MarkdownTableView(table, widths, minimums, fontSize))
-        {
-            Margin = new Thickness(0, 4, 0, 9)
-        };
     }
 
     private static void AppendInlines(Markdig.Syntax.Inlines.Inline? source, InlineCollection target, bool inCell = false)

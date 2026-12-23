@@ -378,6 +378,29 @@ public sealed class MarkdownRendererTests
         });
     }
 
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("前言\n\n", "\n结束")]
+    public void OversizedTablePreviewsCompleteRowsAndRetainsFullSource(string prefix, string suffix)
+    {
+        RunInSta(() =>
+        {
+            var header = "| 项 | 值 |\n| --- | ---: |\n";
+            var rows = Enumerable.Range(1, 255).Select(i => $"| {i} | {new string('a', 90)} |\n").ToArray();
+            var source = prefix + header + string.Concat(rows) + suffix;
+            var preview = MarkdownRenderer.RenderDetailed(source);
+            Assert.True(preview.IsCollapsed);
+            Assert.Equal(215, preview.HiddenTableRows);
+            Assert.Equal(prefix + header + string.Concat(rows.Take(40)).TrimEnd(), preview.DisplayedRawText);
+            Assert.Equal(source, preview.RawText);
+            var full = MarkdownRenderer.RenderDetailed(source, int.MaxValue);
+            var view = Assert.IsType<MarkdownTableView>(full.Document.Blocks.OfType<BlockUIContainer>().Single().Child);
+            Assert.Equal(256, view.Table.RowGroups[0].Rows.Count);
+            Assert.Equal(source, full.DisplayedRawText);
+            return true;
+        });
+    }
+
     [Fact]
     public void RenderDetailed_CollapsesOnlyAtCompleteTopLevelBlockBoundaries()
     {

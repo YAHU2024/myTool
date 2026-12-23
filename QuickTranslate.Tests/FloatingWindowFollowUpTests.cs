@@ -316,6 +316,29 @@ public sealed class FloatingWindowFollowUpTests
     }
 
     [SkippableFact]
+    public void StreamingExpansionSurvivesNextChunkAndCompletionButNotReplacement()
+    {
+        RunOnSta(window =>
+        {
+            var id = window.BeginReplacement();
+            var session = Guid.NewGuid();
+            var source = "start\n\n" + new string('a', 20001) + "\n\nend";
+            window.SetSessionView(session, ContentType.Translation,
+                new ModeResultState(ModeResultStatus.Loading, "", null, 1, 0, true));
+            window.UpdateTranslation(id, source);
+            Assert.Equal(Visibility.Visible, window.ExpandMarkdownButton.Visibility);
+            window.ExpandMarkdownButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateTranslation(id, source + "!");
+            Assert.Equal("end!", window.StreamingActiveTextHost.Text);
+            var completed = new ModeResultState(ModeResultStatus.Completed, source + "!", null, 1, 0, false);
+            window.SetSessionView(session, ContentType.Translation, completed);
+            Assert.Equal(Visibility.Collapsed, window.ExpandMarkdownButton.Visibility);
+            window.SetSessionView(Guid.NewGuid(), ContentType.Translation, completed);
+            Assert.Equal(Visibility.Visible, window.ExpandMarkdownButton.Visibility);
+        });
+    }
+
+    [SkippableFact]
     public void RootStreamingMarkdown_UsesSeparateStableAndActiveHosts()
     {
         RunOnSta(window =>

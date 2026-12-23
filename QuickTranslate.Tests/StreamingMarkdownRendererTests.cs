@@ -227,6 +227,41 @@ public sealed class StreamingMarkdownRendererTests
     }
 
     [Fact]
+    public void PipeTableRetainsCompletedRowsAndCorrectsPartialSyntax()
+    {
+        RunInSta(() =>
+        {
+            var renderer = new StreamingMarkdownRenderer(16, int.MaxValue, true);
+            var source = "| 项 | 值 |\r\n| --- | ---: |\r\n| 0 | a\\|b |\r\n";
+            Assert.True(renderer.Update(source));
+            var doc = renderer.ActiveDocument!;
+            var view = Assert.IsType<MarkdownTableView>(Assert.IsType<BlockUIContainer>(doc.Blocks.FirstBlock).Child);
+            var first = view.Table.RowGroups[0].Rows[1];
+            for (var i = 1; i < 80; i++)
+            {
+                source += $"| {i} | $x";
+                Assert.True(renderer.Update(source));
+                source += "$ |\r\n";
+                Assert.True(renderer.Update(source));
+            }
+            Assert.Same(view, Assert.IsType<BlockUIContainer>(doc.Blocks.FirstBlock).Child);
+            Assert.Same(first, view.Table.RowGroups[0].Rows[1]);
+            Assert.Equal(81, view.Table.RowGroups[0].Rows.Count);
+            Assert.Equal(source.Length, renderer.StableCharacterCount);
+            Assert.True(renderer.ParsedCharacterCount < source.Length * 10);
+            static string? Read(FlowDocument d) => UI.MarkdownInteraction.SelectionWithFormulas(new TextRange(d.ContentStart, d.ContentEnd));
+            Assert.Equal(Read(MarkdownRenderer.Render(source)), Read(doc));
+            Assert.True(renderer.Update(source + "\r\n后文"));
+            Assert.Equal(Read(MarkdownRenderer.Render(source)), Read(renderer.Document));
+            Assert.True(renderer.Update("替换"));
+            Assert.Equal(0, renderer.StableCharacterCount);
+            Assert.Empty(doc.Blocks);
+            Assert.Equal("替换", renderer.ActivePlainText);
+            return true;
+        });
+    }
+
+    [Fact]
     public void Update_ManyCompletedBlocksAvoidsFullDocumentReparseWork()
     {
         RunInSta(() =>

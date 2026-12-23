@@ -19,8 +19,12 @@ internal static class DesktopCheck
         try
         {
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Require(window.IsVisible && window.IsHitTestVisible && window.Opacity == 1 &&
-                window.IsActive && Win32Api.GetForegroundWindow() == new WindowInteropHelper(window).Handle);
+            Require(window.IsVisible && window.IsHitTestVisible && window.Opacity == 1);
+            stage = "foreground";
+            if (!window.IsActive)
+                window.Activate();
+            await UntilAsync(() => window.IsActive &&
+                Win32Api.GetForegroundWindow() == new WindowInteropHelper(window).Handle);
             stage = "math";
             var math = window.MarkdownDocumentHost.Document.Blocks.OfType<BlockUIContainer>()
                 .Select(b => b.Child).OfType<MathFormulaView>().ToArray();

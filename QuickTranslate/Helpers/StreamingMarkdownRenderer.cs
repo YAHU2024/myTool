@@ -29,6 +29,9 @@ internal sealed class StreamingMarkdownRenderer
     private string _displayedRawText = string.Empty;
     private Run? _activePlainRun;
     private string? _activePlainText;
+    private int _tableHeaderEnd;
+    private int _tableRowEnd;
+    internal int StableCharacterCount => CommittedCharacterCount + _tableRowEnd;
     private int _renderFrameCount;
     private double _totalRenderDurationMs;
     private double _maxRenderDurationMs;
@@ -120,6 +123,12 @@ internal sealed class StreamingMarkdownRenderer
         var stableSource = candidateTail[..commitLength];
         var activeSource = candidateTail[commitLength..];
 
+        if (commitLength == 0 && TryAppendTable(activeSource))
+        {
+            CommitSourceState(activeSource, displayedRawText, 0);
+            return true;
+        }
+
         if (stableSource.Length == 0 &&
             (_activePlainRun is not null || _activePlainText is not null) &&
             IsSimplePlainTextTail(activeSource))
@@ -164,10 +173,49 @@ internal sealed class StreamingMarkdownRenderer
             activeTarget.Add(block);
             _activeBlocks.Add(block);
         }
+        TrackTable(activeSource);
         _activePlainRun = activePlainRun;
         _activePlainText = activePlainText;
 
         CommitSourceState(activeSource, displayedRawText, stableSource.Length);
+        return true;
+    }
+
+    // Only reuse rows in a single top-level pipe table. A blank line or a changed
+    // snapshot goes through the ordinary full parse, including the final correction.
+    private void TrackTable(string source)
+    {
+        _tableHeaderEnd = _tableRowEnd = 0;
+        if (_activeBlocks is not [BlockUIContainer { Child: MarkdownTableView view }] ||
+            !source.StartsWith('|') || source.Contains("[^", StringComparison.Ordinal))
+            return;
+        int first = source.IndexOf('\n');
+        int second = first < 0 ? -1 : source.IndexOf('\n', first + 1);
+        if (second < 0 || source[first + 1] != '|' ||
+            view.Table.RowGroups[0].Rows.Count != 1 + RowCount(source.AsSpan(second + 1)))
+            return;
+        _tableHeaderEnd = second + 1;
+        _tableRowEnd = source.LastIndexOf('\n') + 1;
+    }
+
+    private static int RowCount(ReadOnlySpan<char> text) =>
+        text.Count('\n') + (text.IsEmpty || text[^1] == '\n' ? 0 : 1);
+
+    private bool TryAppendTable(string source)
+    {
+        if (_tableRowEnd == 0 || _activeBlocks is not [BlockUIContainer { Child: MarkdownTableView view }] ||
+            source.Contains("[^", StringComparison.Ordinal))
+            return false;
+        var tail = source.AsSpan(_tableRowEnd);
+        if (tail.IsEmpty || tail[0] != '|')
+            return false;
+
+        var fragment = string.Concat(source.AsSpan(0, _tableHeaderEnd), tail);
+        ParsedCharacterCount += fragment.Length;
+        int keep = view.Table.RowGroups[0].Rows.Count - (_displayedRawText.EndsWith('\n') ? 0 : 1);
+        if (!MarkdownRenderer.TryUpdateTable(view, fragment, keep, RowCount(tail), _fontSize))
+            return false;
+        _tableRowEnd = source.LastIndexOf('\n') + 1;
         return true;
     }
 
@@ -259,6 +307,7 @@ internal sealed class StreamingMarkdownRenderer
         Document.Blocks.Clear();
         _activeDocument?.Blocks.Clear();
         _activeBlocks.Clear();
+        _tableHeaderEnd = _tableRowEnd = 0;
         _pendingSource.Clear();
         _displayedRawText = string.Empty;
         _activePlainRun = null;
@@ -277,6 +326,7 @@ internal sealed class StreamingMarkdownRenderer
         foreach (var block in _activeBlocks)
             activeTarget.Remove(block);
         _activeBlocks.Clear();
+        _tableHeaderEnd = _tableRowEnd = 0;
         _activePlainRun = null;
         _activePlainText = null;
     }
