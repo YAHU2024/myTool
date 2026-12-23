@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:">
+<script>
+window.MathJax = {
+    startup: { typeset: false },
+    options: { enableMenu: false },
+    tex: {
+        packages: ['base', 'ams'],
+        maxBuffer: 8192,
+        maxMacros: 500,
+        formatError: (_, error) => { throw error; }
+    },
+    svg: { fontCache: 'none' }
+};
+</script>
+<script src="tex-svg.js"></script>
+<script>
+const send = value => chrome.webview.postMessage(value);
+MathJax.startup.promise.then(() => {
+    chrome.webview.addEventListener('message', async ({data}) => {
+        try {
+            const {tex, display} = data;
+            const node = MathJax.tex2svg(tex, {display, em: 16, ex: 8});
+            const svg = node.querySelector('svg');
+            if (!svg || node.querySelector('[data-mml-node="merror"],a,image,foreignObject,script'))
+                throw Error();
+            const box = svg.viewBox.baseVal;
+            // MathJax SVG coordinates are thousandths of an em. Rasterize at 3x.
+            const w = Math.ceil(box.width * .048), h = Math.ceil(box.height * .048);
+            if (!(w > 0 && h > 0 && w <= 8192 && h <= 2048 && w*h <= 4000000))
+                throw Error();
+            const baseline = -box.y * .048 + 3;
+            svg.setAttribute('width', w);
+            svg.setAttribute('height', h);
+            svg.setAttribute('color', '#e8e8e8');
+            const xml = new XMLSerializer().serializeToString(svg);
+            const url = URL.createObjectURL(new Blob([xml], {type: 'image/svg+xml'}));
+            try {
+                const image = new Image();
+                image.src = url;
+                await image.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = w + 6;
+                canvas.height = h + 6;
+                canvas.getContext('2d').drawImage(image, 3, 3);
+                send({id: data.id, baseline, png: canvas.toDataURL().split(',')[1]});
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+        } catch {
+            send({id: data.id});
+        }
+    });
+    send('ready');
+});
+</script>

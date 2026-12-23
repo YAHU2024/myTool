@@ -158,6 +158,7 @@ SQLite 本地持久化存储，按时间/语言搜索筛选，分页浏览，支
 | 解析追问 | 深度解析结果内连续追问 · 最多 10 轮上下文 · 流式回答 · 历史节点定位 · 失败尾轮重试 |
 | 快速查词 | 本地词典(ECDICT/OEWN)优先 · 未命中自动回退大模型查词 · 缺失中文一键 AI 补全 · 词性统一中文显示 · 结构化释义/音标/例句/搭配 · 最近 5 项 · 朗读与复制 · 居中弹出/切换隐显 |
 | Markdown | 流式增量渲染 · 围栏闭合后语法高亮与独立复制 · 表格/列表/引用 · 仅允许 http/https 链接 |
+| 数学公式 | 悬浮窗通过本地 MathJax 和 WebView2 排版 LaTeX，支持行内 `$x$`、`\(x\)` 和独立 `$$x$$`、`\[x\]`。右键公式可复制源码。缺少运行时、公式未闭合或排版失败时显示源码。 |
 | 语音朗读 | Edge TTS 在线合成 · 选中文本朗读 · 翻译结果一键朗读 · 自动语种匹配 |
 | 翻译历史 | SQLite 本地持久化 · 按时间/语言搜索筛选 · 分页浏览 · 双击复制 · Anki 格式导出 |
 | 系统集成 | 三套独立全局快捷键（划词翻译 / 快速查词 / 截图翻译）· 查词快捷键默认关闭 · 截图快捷键 Alt+S 默认开启 · 托盘单击快速查词 · 右键恢复最近翻译 · 开机自启 · 浏览器内触发 · 单实例保护 |
@@ -188,6 +189,8 @@ dotnet run
 ```
 
 启动后自动最小化到系统托盘，右键托盘图标即可开始配置。
+
+运行 `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` 打开本地 Markdown 演示。可切换公式、代码、表格、思考链等样例，调整宽度和流式播放速度，或打开模拟日志。按 Esc 关闭。演示使用独立 WebView2 目录，无需配置翻译服务。详见[桌面验收清单](docs/UI_VALIDATION.md)。
 
 划词翻译完成后，可在悬浮窗底部状态栏切换当前目标语言；该选择只对当前文本会话生效，并在刷新、模式往返和当前会话模型切换后保持，新选中文本会恢复自动判断。模型按钮可以临时换用已保存方案，同样不会修改设置中的全局默认模型。解析已有追问时，切换模型会保留根解析和已完成对话，仅用于后续追问。若完整结果与原文高度一致，悬浮窗会保留正文并给出提示，但该结果不会写入缓存或翻译历史，也不会触发静默重试或自动换模型。
 
@@ -377,6 +380,10 @@ QuickTranslate/
 │   ├── Logger.cs                                       # 异步日志器（JSON Lines/轮转/清理）
 │   ├── LogEvent.cs                                     # 结构化日志事件模型
 │   ├── MarkdownRenderer.cs                             # 安全 Markdown 渲染
+│   ├── MathMarkdown.cs                                 # Markdown 数学公式识别
+│   ├── MathFormulaRenderer.cs                          # 离线 MathJax 公式排版与缓存
+│   ├── MathFormulaView.cs                              # 数学公式显示与源码复制
+│   ├── ScrollBarHint.cs                                # 细滚动条临时显示与自动隐藏
 │   ├── StreamingMarkdownRenderer.cs                    # 流式 Markdown 渲染器
 │   ├── CodeSyntaxHighlighter.cs                        # 围栏代码块本地语法高亮
 │   ├── Win32Api.cs                                     # Win32 P/Invoke 声明
@@ -409,7 +416,7 @@ QuickTranslate/
 │   ├── TrayPanelPlacement.cs                           # 托盘面板位置计算（多显示器 DPI）
 │   ├── FloatingStatusMessage.cs                        # 状态消息
 │   └── TransientButtonFeedback.cs                      # 瞬态按钮反馈
-├── Assets/                # 应用图标资源
+├── Assets/                # 应用图标与离线公式资源
 ├── app.manifest           # Windows 应用清单
 ├── AssemblyInfo.cs        # 程序集信息声明
 ├── QuickTranslate.csproj  # .NET 8 项目文件
@@ -430,6 +437,8 @@ myTool/
 │   └── FeedbackWindowTests.cs          # 反馈窗口样式加载测试
 ├── installer/             # Inno Setup 安装脚本 + version.xml
 ├── scripts/               # 辅助脚本
+│   ├── FormulaDemo/                    # Markdown 演示和模拟日志预览
+│   └── verify-desktop.ps1              # 桌面专项与全量验证
 ├── site/                  # GitHub Pages 项目站点（静态页 + 素材）
 ├── docs/                  # 项目文档
 │   ├── images/                         # 文档配图
@@ -437,7 +446,8 @@ myTool/
 │   ├── PR_MERGE_GUIDE.md               # PR 创建、审批与合并流程
 │   ├── RELEASE.md                      # 发布流程文档
 │   ├── RELEASE_NOTES_NEXT.md           # 下一版本发布说明草稿
-│   └── THIRD_PARTY_NOTICES.md          # 第三方依赖声明
+│   ├── THIRD_PARTY_NOTICES.md          # 第三方依赖声明
+│   └── UI_VALIDATION.md                # 桌面交互验收清单
 ├── .gitignore             # Git 忽略规则
 ├── CONTRIBUTING.md        # 贡献指南
 ├── LICENSE

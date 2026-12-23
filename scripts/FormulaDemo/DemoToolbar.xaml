@@ -1,0 +1,37 @@
+<UserControl x:Class="DemoToolbar" x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Margin="0,0,0,8">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/QuickTranslate;component/UI/SharedSettingsStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                <Setter Property="Padding" Value="8,4"/>
+                <Setter Property="Margin" Value="4,0,0,0"/>
+                <Setter Property="FontSize" Value="12"/>
+            </Style>
+            <Style TargetType="ComboBox" BasedOn="{StaticResource DarkComboBox}">
+                <Setter Property="Margin" Value="0,0,4,0"/>
+                <Setter Property="Height" Value="30"/>
+                <Setter Property="Padding" Value="7,4"/>
+                <Setter Property="FontSize" Value="12"/>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <DockPanel>
+        <ComboBox x:Name="Scenes" Width="102" DisplayMemberPath="Name" AutomationProperties.Name="样例场景"/>
+        <ComboBox x:Name="Widths" Width="68" AutomationProperties.Name="窗口宽度">
+            <ComboBoxItem Content="窄版"/>
+            <ComboBoxItem Content="标准"/>
+            <ComboBoxItem Content="宽版"/>
+        </ComboBox>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="Reload" Content="重载" ToolTip="显示完整内容并回到顶部"/>
+            <Button x:Name="Speed" Content="1×" Width="42" Padding="2,4" ToolTip="切换流式播放速度"/>
+            <Button x:Name="Stream" Content="流式" ToolTip="分片播放当前内容"/>
+            <Button x:Name="Logs" Content="日志" ToolTip="打开模拟日志预览"/>
+        </StackPanel>
+    </DockPanel>
+</UserControl>

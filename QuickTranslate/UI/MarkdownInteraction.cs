@@ -40,17 +40,47 @@ internal static class MarkdownInteraction
         markdown.SelectionBrush = new System.Windows.Media.SolidColorBrush(
             System.Windows.Media.Color.FromRgb(0x4D, 0xB6, 0xAC));
         markdown.SelectionOpacity = 0.45;
-        markdown.Cursor = System.Windows.Input.Cursors.IBeam;
         AutomationProperties.SetName(markdown, automationName);
         AttachActions(markdown);
     }
 
     public static void AttachActions(RichTextBox markdown)
     {
+        System.Windows.Input.CommandManager.AddPreviewExecutedHandler(markdown, CopySelection);
         markdown.AddHandler(Button.ClickEvent, new RoutedEventHandler(CodeCopyButton_Click));
         markdown.AddHandler(
             Hyperlink.RequestNavigateEvent,
             new RequestNavigateEventHandler(Link_RequestNavigate));
+    }
+
+    private static void CopySelection(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
+    {
+        if (e.Command != System.Windows.Input.ApplicationCommands.Copy ||
+            sender is not RichTextBox host || !ReferenceEquals(e.OriginalSource, host) ||
+            SelectionWithFormulas(host.Selection) is not { } text)
+            return;
+        e.Handled = true;
+        try { Clipboard.SetText(text); }
+        catch (System.Runtime.InteropServices.COMException) { /* Clipboard is busy. */ }
+    }
+
+    internal static string? SelectionWithFormulas(TextRange selection)
+    {
+        // TextRange.Text substitutes a space for an embedded UIElement. Preserve
+        // normal WPF copy formats unless the selection actually crosses a formula.
+        System.Text.StringBuilder? result = null;
+        var start = selection.Start;
+        for (var cursor = start; cursor is not null && cursor.CompareTo(selection.End) < 0;
+            cursor = cursor.GetNextContextPosition(LogicalDirection.Forward))
+        {
+            if (cursor.GetAdjacentElement(LogicalDirection.Forward) is not MathFormulaView view)
+                continue;
+            result ??= new();
+            result.Append(new TextRange(start, cursor).Text);
+            result.Append(view.Source);
+            start = cursor.GetNextContextPosition(LogicalDirection.Forward)!;
+        }
+        return result?.Append(new TextRange(start, selection.End).Text).ToString();
     }
 
     private static void CodeCopyButton_Click(object sender, RoutedEventArgs e)

@@ -58,6 +58,11 @@ After adding, removing, or moving source files, update README structure with `py
 
 ## Tests and Validation
 
+- For UI work, inspect existing controls, shared styles and interaction helpers first. When fixing a framework behavior, check sibling components for the same trigger and limit changes to confirmed cases. Extract shared behavior when a second concrete use warrants it.
+- For embedded content, follow [the desktop checklist](docs/UI_VALIDATION.md) for applicable input, selection, overflow, streaming, lifecycle and recovery cases. Keep original content accessible when presentation fails. Diagnose failure stages without logging content.
+- Prepare deterministic local samples for interaction changes. Isolate demo and test runtime resources from production, including browser profiles, settings and logs. Exercise coexistence and recovery when shared resources are involved.
+- The developer owns implementation, regression tests, demo setup and real desktop checks. Proceed through routine steps without waiting for direction. Hand off a working preview and focused review points for the user to decide product direction, visual details and final experience. State any unavailable checks explicitly.
+
 - `QuickTranslate.Tests` is the xUnit project. Name test classes `<ClassName>Tests` and methods by behavior. Production code changes must pass build, tests, and format verification. Documentation-only changes need the relevant documentation and diff checks rather than an application rebuild.
 - For a defect fix, add a regression test at a layer that can reproduce the trigger reliably and assert the observable behavior. Choose cases by risk: cancellation, timeout, duplicate triggers, out-of-order results, malformed input, mapping failures, resource cleanup, and fallback where affected. Avoid tests that merely mirror private implementation details or increase counts without protecting behavior.
 - Unit tests use fake providers/OCR, synthetic content, and temporary directories by default. Do not require live network access, credentials, or writes to real user settings/data. Keep external integration tests explicit and report unavailable prerequisites as skipped, not passed.

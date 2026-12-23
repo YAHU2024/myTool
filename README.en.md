@@ -157,6 +157,7 @@ Structured JSON Lines logs, multi-file switching, level and keyword filtering, *
 | Follow-up analysis | Deep analysis can continue with up to 10 contextual turns · streaming replies · history-node navigation · retry on last failed turn |
 | Quick lookup | Local dictionary priority (ECDICT/OEWN) · automatic AI fallback on miss · one-click AI Chinese completion · normalized POS labels · structured definitions / phonetics / examples / collocations · last 5 items · spoken output and copy · centered popup / show-hide toggle |
 | Markdown | Incremental streaming rendering · fence-closed code highlighting and standalone copy · tables / lists / quotes · only http/https links allowed |
+| Math | Local MathJax and WebView2 render inline `$x$` and `\(x\)`, and display `$$x$$` and `\[x\]` in the floating window. Right-click to copy LaTeX. Incomplete formulas, unsupported syntax and missing runtimes fall back to source. |
 | Text-to-speech | Edge TTS online synthesis · read selected text · one-click read of translation result · automatic language matching |
 | Translation history | SQLite local persistence · time/language search and filtering · pagination · double-click copy · Anki export |
 | System integration | Three independent global shortcuts (selection translation / quick lookup / screenshot translation) · lookup shortcut off by default · screenshot shortcut Alt+S on by default · tray click quick lookup · right-click restore latest translation · startup auto-launch · browser trigger · single-instance protection |
@@ -187,6 +188,8 @@ dotnet run
 ```
 
 After launch, the app minimizes to the system tray automatically. Right-click the tray icon to configure it.
+
+Run `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` for local Markdown samples, including math, code, tables and collapsible thoughts. Change the width or streaming speed, or open the synthetic log preview. Press Esc to close. The demo uses a separate WebView2 profile and requires no translation service. See the [desktop checklist](docs/UI_VALIDATION.md) (Chinese).
 
 Once translation is complete, you can switch the current target language from the floating window status bar. This change only applies to the current text session and remains after refreshes, mode changes, and current-session model switching. A newly selected text restores the automatic language decision. The model button lets you temporarily use a saved model without changing the global default in settings.
 
@@ -378,6 +381,10 @@ QuickTranslate/
 │   ├── Logger.cs                                       # Async logger (JSON Lines / rotation / cleanup)
 │   ├── LogEvent.cs                                     # Structured log event model
 │   ├── MarkdownRenderer.cs                             # Safe Markdown renderer
+│   ├── MathMarkdown.cs                                 # Markdown math parsing
+│   ├── MathFormulaRenderer.cs                          # Offline MathJax rendering and cache
+│   ├── MathFormulaView.cs                              # Formula layout and LaTeX copy
+│   ├── ScrollBarHint.cs                                # Temporary reveal and auto-hide for thin scrollbars
 │   ├── StreamingMarkdownRenderer.cs                    # Streaming Markdown renderer
 │   ├── CodeSyntaxHighlighter.cs                        # Local code-block syntax highlighting
 │   ├── Win32Api.cs                                     # Win32 P/Invoke declarations
@@ -410,7 +417,7 @@ QuickTranslate/
 │   ├── TrayPanelPlacement.cs                           # Tray-panel placement for multi-monitor DPI
 │   ├── FloatingStatusMessage.cs                        # Status messages
 │   └── TransientButtonFeedback.cs                      # Transient button feedback
-├── Assets/                # App icon resources
+├── Assets/                # Icons and offline math resources
 ├── app.manifest           # Windows application manifest
 ├── AssemblyInfo.cs        # Assembly metadata declarations
 ├── QuickTranslate.csproj  # .NET 8 project file
@@ -431,6 +438,8 @@ myTool/
 │   └── FeedbackWindowTests.cs          # Feedback window style-loading tests
 ├── installer/             # Inno Setup scripts + version.xml
 ├── scripts/               # Helper scripts
+│   ├── FormulaDemo/                    # Markdown demo and synthetic log preview
+│   └── verify-desktop.ps1              # Focused and full desktop verification
 ├── site/                  # GitHub Pages project site (static pages + assets)
 ├── docs/                  # Project documentation
 │   ├── images/                         # Documentation images
@@ -438,7 +447,8 @@ myTool/
 │   ├── PR_MERGE_GUIDE.md               # PR creation, review, and merge workflow
 │   ├── RELEASE.md                      # Release process
 │   ├── RELEASE_NOTES_NEXT.md           # Draft for next-release notes
-│   └── THIRD_PARTY_NOTICES.md          # Third-party notices
+│   ├── THIRD_PARTY_NOTICES.md          # Third-party notices
+│   └── UI_VALIDATION.md                # Desktop interaction checklist
 ├── .gitignore             # Ignore rules
 ├── CONTRIBUTING.md        # Contribution guide
 ├── LICENSE

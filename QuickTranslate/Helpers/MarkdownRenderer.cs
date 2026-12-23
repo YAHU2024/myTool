@@ -31,10 +31,7 @@ internal static class MarkdownRenderer
     internal const double ConversationFontSize = 16;
     internal const double AnalysisConversationFontSize = 15;
 
-    private static readonly MarkdownPipeline Pipeline = new MarkdownPipelineBuilder()
-        .UseAdvancedExtensions()
-        .DisableHtml()
-        .Build();
+    private static readonly MarkdownPipeline Pipeline = MathMarkdown.CreatePipeline();
 
     private static readonly Brush TextBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xE8, 0xE8, 0xE8)));
     private static readonly Brush MutedBrush = Freeze(new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xB8)));
@@ -176,6 +173,14 @@ internal static class MarkdownRenderer
         {
             switch (block)
             {
+                case MathMarkdown.FormulaBlock formula:
+                    var sourceText = formula.Lines.ToString();
+                    var formulaText = sourceText[..^formula.SuffixLength];
+                    var tex = formula.Closed ? formulaText.Trim()[2..^2].Trim() : null;
+                    target.Add(MathFormulaView.CreateBlock(formulaText, tex));
+                    if (formula.SuffixLength > 0)
+                        target.Add(new Paragraph(new Run(sourceText[^formula.SuffixLength..])) { Margin = new Thickness(0) });
+                    break;
                 case HeadingBlock heading:
                     target.Add(CreateHeading(heading, fontSize));
                     break;
@@ -315,8 +320,7 @@ internal static class MarkdownRenderer
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             SelectionBrush = new SolidColorBrush(Color.FromRgb(0x4D, 0xB6, 0xAC)),
-            SelectionOpacity = 0.45,
-            Cursor = System.Windows.Input.Cursors.IBeam
+            SelectionOpacity = 0.45
         };
         var content = new DockPanel();
         content.Children.Add(header);
@@ -435,6 +439,9 @@ internal static class MarkdownRenderer
         {
             switch (current)
             {
+                case MathMarkdown.FormulaInline formula:
+                    target.Add(MathFormulaView.CreateInline(formula.Source, formula.Tex, formula.Display));
+                    break;
                 case LiteralInline literal:
                     target.Add(new Run(literal.Content.ToString()));
                     break;

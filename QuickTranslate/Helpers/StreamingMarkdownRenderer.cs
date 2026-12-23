@@ -192,6 +192,7 @@ internal sealed class StreamingMarkdownRenderer
             source.Contains("++", StringComparison.Ordinal) ||
             source.Contains("==", StringComparison.Ordinal) ||
             source.Contains('^') ||
+            source.Contains('$') ||
             StartsWithOrderedListMarker(source))
         {
             return false;
@@ -282,6 +283,7 @@ internal sealed class StreamingMarkdownRenderer
     {
         var stableEnd = 0;
         var inFence = false;
+        string? mathCloser = null;
         var fenceCharacter = '\0';
         var fenceLength = 0;
         var lineStart = 0;
@@ -297,7 +299,17 @@ internal sealed class StreamingMarkdownRenderer
                 lineLength--;
             var line = source.AsSpan(lineStart, lineLength);
 
-            if (TryReadFence(line, out var marker, out var markerLength))
+            if (mathCloser is not null)
+            {
+                if (line.Contains(mathCloser, StringComparison.Ordinal))
+                    mathCloser = null;
+            }
+            else if (!inFence && MathMarkdown.DisplayCloser(line.TrimStart()) is { } closer)
+            {
+                if (!line.TrimStart()[2..].Contains(closer, StringComparison.Ordinal))
+                    mathCloser = closer;
+            }
+            else if (TryReadFence(line, out var marker, out var markerLength))
             {
                 if (!inFence)
                 {

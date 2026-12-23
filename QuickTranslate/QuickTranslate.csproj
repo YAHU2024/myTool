@@ -28,6 +28,8 @@
   <ItemGroup>
     <Resource Include="Assets\QuickTranslate.ico" />
     <Resource Include="Assets\QuickTranslate-white.ico" />
+    <EmbeddedResource Include="Assets\MathJax\tex-svg.js;Assets\MathJax\render.html" />
+    <None Update="Assets\MathJax\LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

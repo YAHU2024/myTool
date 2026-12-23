@@ -6,17 +6,16 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type Thumb}">
-                    <Border Background="#80FFFFFF" CornerRadius="2" SnapsToDevicePixels="True"/>
+                    <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <Border Background="#80FFFFFF" CornerRadius="2" SnapsToDevicePixels="True"/>
+                    </Border>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
 
-    <Style x:Key="Win11VerticalScrollBar" TargetType="{x:Type ScrollBar}">
-        <Setter Property="Width" Value="4"/>
-        <Setter Property="MinWidth" Value="4"/>
+    <Style x:Key="Win11ScrollBar" TargetType="{x:Type ScrollBar}">
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Margin" Value="0,2"/>
         <Setter Property="Opacity" Value="0"/>
         <Setter Property="Template">
             <Setter.Value>
@@ -24,21 +23,55 @@
                     <Grid>
                         <Track x:Name="PART_Track" IsDirectionReversed="True">
                             <Track.DecreaseRepeatButton>
-                                <RepeatButton Command="ScrollBar.PageUpCommand"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton>
+                                <RepeatButton x:Name="Decrease" Command="ScrollBar.PageUpCommand"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton>
                             </Track.DecreaseRepeatButton>
-                            <Track.Thumb><Thumb Style="{StaticResource Win11Thumb}"/></Track.Thumb>
+                            <Track.Thumb><Thumb x:Name="SliderThumb" Style="{StaticResource Win11Thumb}"/></Track.Thumb>
                             <Track.IncreaseRepeatButton>
-                                <RepeatButton Command="ScrollBar.PageDownCommand"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton>
+                                <RepeatButton x:Name="Increase" Command="ScrollBar.PageDownCommand"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton>
                             </Track.IncreaseRepeatButton>
                         </Track>
                     </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Orientation" Value="Horizontal">
+                            <!-- Keep a 4 DIP line inside a larger drag target. -->
+                            <Setter TargetName="SliderThumb" Property="Padding" Value="0,3"/>
+                            <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
+                            <Setter TargetName="Decrease" Property="Command" Value="ScrollBar.PageLeftCommand"/>
+                            <Setter TargetName="Increase" Property="Command" Value="ScrollBar.PageRightCommand"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
         <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
+            <Trigger Property="IsMouseCaptureWithin" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
             <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType={x:Type ScrollViewer}}}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger>
         </Style.Triggers>
+    </Style>
+
+    <Style x:Key="Win11VerticalScrollBar" TargetType="{x:Type ScrollBar}" BasedOn="{StaticResource Win11ScrollBar}">
+        <Setter Property="Width" Value="4"/>
+        <Setter Property="MinWidth" Value="4"/>
+        <Setter Property="Margin" Value="0,2"/>
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="1"/></Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="FormulaScrollViewer" TargetType="{x:Type ScrollViewer}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ScrollViewer}">
+                    <DockPanel>
+                        <ScrollBar x:Name="PART_HorizontalScrollBar" DockPanel.Dock="Bottom"
+                                   Style="{StaticResource Win11ScrollBar}" Orientation="Horizontal" Height="10" MinHeight="0"
+                                   Value="{TemplateBinding HorizontalOffset}" Maximum="{TemplateBinding ScrollableWidth}"
+                                   ViewportSize="{TemplateBinding ViewportWidth}" Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
+                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" />
+                    </DockPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <Style x:Key="Win11ScrollViewer" TargetType="{x:Type ScrollViewer}">

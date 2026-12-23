@@ -47,6 +47,20 @@
 6. 如果出现原文回显，搜索 `translation.echo_`。翻译内容保持正常流式显示；`echo_confirmed` 表示完整响应结束后检测到与原文高度一致，正文仍保留供用户判断，但不会缓存或写入历史。应用不会因此自动重试或切换模型。
 7. 用户从悬浮窗切换模型时搜索 `translation.model_switch_requested`。事件记录模式、切换前后的模型和供应商，以及切换时请求是否仍在运行。
 
+数学公式一直显示源码：
+
+搜索模块 `MathFormulaRenderer` 或事件前缀 `math.host.`。同一界面线程上的公式共用一个本地 WebView2 宿主。以下事件按宿主启动记录，和翻译请求的完成状态相互独立。
+
+| 事件 | 含义 |
+|---|---|
+| `math.host.starting` / `math.host.ready` | 开始初始化 / 首次正常就绪。 |
+| `math.host.profile_conflict` | 创建环境或控制器时出现 `0x8007139F`。程序释放未完成的宿主，切换到独立备用目录再试一次。 |
+| `math.host.failed` | 初始化失败，保留公式源码。若仍有等待的公式，30 秒后自动重试一次。缺少 WebView2 运行时时不安排定时重试。 |
+| `math.host.recovered` | 备用目录启动成功或失败后重新就绪。仍在窗口中的源码占位会重新排版。 |
+| `math.render.fallback` | Debug 级别。单次请求等待启动超时或生成图片时发生异常。 |
+
+`automatic` 表示定时恢复，`alternate` 表示使用备用目录。失败时记录 `stage`（环境、控制器、页面加载或单次渲染）、`error_type` 和十六进制 `hresult`。不记录公式、目录路径、异常消息或回答正文。若只有个别公式未显示，先检查分隔符及 LaTeX 命令是否受支持。
+
 截图翻译没有结果或取消：
 
 1. 搜索 `screenshot.session_started`，用同一 `session_id` 串起一次截图；`trigger` 区分托盘和快捷键，`ocr_generation` 是实际使用的 OCR 引擎代次。
