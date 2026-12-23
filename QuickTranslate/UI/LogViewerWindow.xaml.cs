@@ -11,14 +11,25 @@ public partial class LogViewerWindow : Window
 {
     private readonly TranslationMetrics _metrics;
     private readonly TranslationCacheService _cache;
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<LogEntry>>? _samples;
     private string[] _files = Array.Empty<string>();
     private IReadOnlyList<LogEntry> _entries = Array.Empty<LogEntry>();
 
     public LogViewerWindow(TranslationMetrics metrics, TranslationCacheService cache)
+        : this(metrics, cache, null) { }
+
+    internal LogViewerWindow(TranslationMetrics metrics, TranslationCacheService cache,
+        IReadOnlyDictionary<string, IReadOnlyList<LogEntry>>? samples)
     {
         _metrics = metrics;
         _cache = cache;
+        _samples = samples;
         InitializeComponent();
+        if (_samples is not null)
+        {
+            Title = "日志预览 · 仅模拟数据";
+            OpenDirectoryButton.IsEnabled = CleanupButton.IsEnabled = false;
+        }
         LevelComboBox.ItemsSource = new object[] { "全部", LogLevel.Debug, LogLevel.Info, LogLevel.Warn, LogLevel.Error, LogLevel.Fatal };
         LevelComboBox.SelectedIndex = 0;
         RefreshFiles();
@@ -26,8 +37,8 @@ public partial class LogViewerWindow : Window
 
     private void RefreshFiles()
     {
-        _files = LogEntryReader.GetLogFiles(Logger.LogDirectory).ToArray();
-        LogFileComboBox.ItemsSource = _files.Select(Path.GetFileName).ToArray();
+        _files = _samples?.Keys.ToArray() ?? LogEntryReader.GetLogFiles(Logger.LogDirectory).ToArray();
+        LogFileComboBox.ItemsSource = _samples is null ? _files.Select(Path.GetFileName).ToArray() : _files;
         if (_files.Length > 0)
             LogFileComboBox.SelectedIndex = 0;
         else
@@ -39,6 +50,12 @@ public partial class LogViewerWindow : Window
         if (LogFileComboBox.SelectedIndex < 0 || LogFileComboBox.SelectedIndex >= _files.Length)
             return;
         var path = _files[LogFileComboBox.SelectedIndex];
+        if (_samples is not null)
+        {
+            _entries = _samples[path];
+            ApplyFilters();
+            return;
+        }
         try
         {
             _entries = await Task.Run(() => LogEntryReader.Read(path));
@@ -77,6 +94,8 @@ public partial class LogViewerWindow : Window
 
     private void OpenDirectoryButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_samples is not null)
+            return;
         Directory.CreateDirectory(Logger.LogDirectory);
         Process.Start(new ProcessStartInfo
         {
@@ -87,6 +106,8 @@ public partial class LogViewerWindow : Window
 
     private void CleanupButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_samples is not null)
+            return;
         Logger.CleanupLogs();
         RefreshFiles();
     }

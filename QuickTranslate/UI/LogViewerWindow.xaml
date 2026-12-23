@@ -27,9 +27,9 @@
                       SelectionChanged="Filter_Changed"/>
             <TextBox x:Name="SearchTextBox" Grid.Column="2" Margin="0,0,8,0"
                      VerticalContentAlignment="Center" TextChanged="Filter_Changed"/>
-            <Button Grid.Column="3" Content="刷新" Padding="12,5" Margin="0,0,8,0" Click="RefreshButton_Click"/>
-            <Button Grid.Column="4" Content="打开目录" Padding="12,5" Margin="0,0,8,0" Click="OpenDirectoryButton_Click"/>
-            <Button Grid.Column="5" Content="清理" Padding="12,5" Click="CleanupButton_Click"/>
+            <Button x:Name="RefreshButton" Grid.Column="3" Content="刷新" Padding="12,5" Margin="0,0,8,0" Click="RefreshButton_Click"/>
+            <Button x:Name="OpenDirectoryButton" Grid.Column="4" Content="打开目录" Padding="12,5" Margin="0,0,8,0" Click="OpenDirectoryButton_Click"/>
+            <Button x:Name="CleanupButton" Grid.Column="5" Content="清理" Padding="12,5" Click="CleanupButton_Click"/>
         </Grid>
         <ListView x:Name="EntriesListView" Grid.Row="2" Background="#202032" BorderBrush="#444466"
                   Foreground="#E0E0E0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">

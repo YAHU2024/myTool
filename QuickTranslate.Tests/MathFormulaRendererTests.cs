@@ -26,7 +26,7 @@ public sealed class MathFormulaRendererTests
     [InlineData(InvalidState, 2)]
     [InlineData(unchecked((int)0x80070005), 1)]
     public Task Startup_OnlyRetriesProfileConflictOnceAndSharesFailure(int errorCode, int attempts) =>
-        RunAsync(async () =>
+        StaDispatcher.RunAsync(async () =>
         {
             var paths = new List<string>();
             using var renderer = MathFormulaRenderer.Initialize("test-profile", path =>
@@ -59,7 +59,7 @@ public sealed class MathFormulaRendererTests
     {
         Skip.If(Environment.GetEnvironmentVariable("QUICKTRANSLATE_TEST_MATH") != "1",
             "Set QUICKTRANSLATE_TEST_MATH=1 on a Windows desktop with WebView2.");
-        return RunAsync(async () =>
+        return StaDispatcher.RunAsync(async () =>
         {
             var primary = Path.Combine(AppContext.BaseDirectory, "MathWebView2");
             var paths = new List<string>();
@@ -91,7 +91,7 @@ public sealed class MathFormulaRendererTests
     {
         Skip.If(Environment.GetEnvironmentVariable("QUICKTRANSLATE_TEST_MATH") != "1",
             "Set QUICKTRANSLATE_TEST_MATH=1 on a Windows desktop with WebView2.");
-        return RunAsync(async () =>
+        return StaDispatcher.RunAsync(async () =>
         {
             var retryStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -250,7 +250,7 @@ public sealed class MathFormulaRendererTests
     {
         Skip.If(Environment.GetEnvironmentVariable("QUICKTRANSLATE_TEST_MATH") != "1",
             "Set QUICKTRANSLATE_TEST_MATH=1 on a Windows desktop with WebView2.");
-        return RunAsync(async () =>
+        return StaDispatcher.RunAsync(async () =>
         {
             using var renderer = MathFormulaRenderer.Current;
             var formulas = new[] { @"\frac{a}{b}", @"\begin{aligned}a&=b\\c&=d\end{aligned}",
@@ -272,7 +272,7 @@ public sealed class MathFormulaRendererTests
     {
         Skip.If(Environment.GetEnvironmentVariable("QUICKTRANSLATE_TEST_MATH") != "1",
             "Set QUICKTRANSLATE_TEST_MATH=1 on a Windows desktop with WebView2.");
-        return RunAsync(async () =>
+        return StaDispatcher.RunAsync(async () =>
         {
             using var renderer = MathFormulaRenderer.Current;
             var wide = string.Join("+", Enumerable.Repeat("x_1", 20));
@@ -385,39 +385,9 @@ public sealed class MathFormulaRendererTests
 
     private static TextRange Range(FlowDocument document) => new(document.ContentStart, document.ContentEnd);
 
-    private static Task OnSta(Action test) => RunAsync(() =>
+    private static Task OnSta(Action test) => StaDispatcher.RunAsync(() =>
     {
         test();
         return Task.CompletedTask;
     });
-
-    private static Task RunAsync(Func<Task> test)
-    {
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() =>
-        {
-            var dispatcher = Dispatcher.CurrentDispatcher;
-            dispatcher.InvokeAsync(async () =>
-            {
-                try
-                {
-                    await test();
-                    completion.TrySetResult();
-                }
-                catch (Exception ex)
-                {
-                    completion.TrySetException(ex);
-                }
-                finally
-                {
-                    dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
-                }
-            });
-            Dispatcher.Run();
-        })
-        { IsBackground = true };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        return completion.Task.WaitAsync(TimeSpan.FromSeconds(35));
-    }
 }
