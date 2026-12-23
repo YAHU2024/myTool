@@ -1,5 +1,5 @@
 using Markdig;
-using Markdig.Extensions.Mathematics;
+using Markdig.Extensions.EmphasisExtras;
 using Markdig.Helpers;
 using Markdig.Parsers;
 using Markdig.Syntax;
@@ -7,14 +7,20 @@ using Markdig.Syntax.Inlines;
 
 namespace QuickTranslate.Helpers;
 
-// Parse before Markdown escapes and generic attributes consume delimiters or TeX arguments.
+// Parse before Markdown escapes consume delimiters or TeX arguments.
 // Markdig still owns code spans, fences, table cells, links and container nesting.
 internal static class MathMarkdown
 {
     internal static MarkdownPipeline CreatePipeline()
     {
-        var builder = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml();
-        builder.Extensions.Remove(builder.Extensions.OfType<MathExtension>().Single());
+        // Generic attributes consume API placeholders. Single ~ and ^ are common in prose.
+        var builder = new MarkdownPipelineBuilder()
+            .UsePipeTables()
+            .UseAutoLinks()
+            .UseTaskLists()
+            .UseFootnotes()
+            .UseEmphasisExtras(EmphasisExtraOptions.Strikethrough)
+            .DisableHtml();
         builder.InlineParsers.Insert(0, new FormulaInlineParser());
         builder.BlockParsers.Insert(0, new FormulaBlockParser());
         return builder.Build();

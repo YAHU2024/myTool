@@ -114,7 +114,9 @@ internal sealed class StreamingMarkdownRenderer
 
         var appended = displayedRawText[_displayedRawText.Length..];
         var candidateTail = _pendingSource.Append(appended).ToString();
-        var commitLength = FindStablePrefixLength(candidateTail);
+        // Footnote definitions can change earlier references and vice versa.
+        var commitLength = candidateTail.Contains("[^", StringComparison.Ordinal)
+            ? 0 : FindStablePrefixLength(candidateTail);
         var stableSource = candidateTail[..commitLength];
         var activeSource = candidateTail[commitLength..];
 

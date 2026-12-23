@@ -7,6 +7,65 @@ namespace QuickTranslate.Tests;
 
 public sealed class MarkdownRendererTests
 {
+    [Theory]
+    [InlineData("GET /api/{id}/users/{userId}")]
+    [InlineData("{name} 与 {key: value}")]
+    [InlineData("2025~2026、版本 v1.0~v1.2")]
+    [InlineData("x^2 + y^2，==标记== ++新增++ H~2~O")]
+    public void LiteralMeaningSurvivesStreamingAndCommit(string source)
+    {
+        RunInSta(() =>
+        {
+            static string Read(FlowDocument doc) => new TextRange(doc.ContentStart, doc.ContentEnd).Text.TrimEnd();
+            var stream = new StreamingMarkdownRenderer(16, 20000);
+            Assert.True(stream.Update(source[..3]));
+            Assert.True(stream.Update(source));
+            Assert.Equal(source, Read(stream.Document));
+            Assert.True(stream.Update(source + "\n\n"));
+            Assert.Equal(source, Read(stream.Document));
+            Assert.Equal(source, Read(MarkdownRenderer.RenderDetailed(source, isFinal: true).Document));
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StreamingFootnoteResolvesAfterDefinitionArrives()
+    {
+        RunInSta(() =>
+        {
+            var stream = new StreamingMarkdownRenderer(16, 20000);
+            Assert.True(stream.Update("参考[^7]\n\n"));
+            Assert.True(stream.Update("参考[^7]\n\n[^7]: 说明\n\n"));
+            var doc = stream.Document;
+            Assert.Equal("参考[7]\n[7] 说明", new TextRange(doc.ContentStart, doc.ContentEnd).Text.TrimEnd().ReplaceLineEndings("\n"));
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PreservesSemanticMarkersAndEntityText()
+    {
+        RunInSta(() =>
+        {
+            const string source = "~~取消~~ **允许** a &lt; b &amp;&amp; c &gt; d\n\n- [x] OK\n- [ ] TODO\n\n5. Five\n6. Six\n\n参考[^3] ![](file:///x)\n\n[^3]: 说明";
+            var result = MarkdownRenderer.RenderDetailed(source);
+            var doc = result.Document;
+            var text = new TextRange(doc.ContentStart, doc.ContentEnd).Text;
+            Assert.Contains("a < b && c > d", text);
+            var spans = ((Paragraph)doc.Blocks.FirstBlock!).Inlines.OfType<Span>().ToArray();
+            Assert.Equal(System.Windows.TextDecorations.Strikethrough, spans[0].TextDecorations);
+            Assert.Equal(System.Windows.FontWeights.Normal, spans[0].FontWeight);
+            Assert.Equal(System.Windows.FontWeights.Bold, spans[1].FontWeight);
+            Assert.Contains("☑ OK", text);
+            Assert.Contains("☐ TODO", text);
+            Assert.Equal(5, doc.Blocks.OfType<System.Windows.Documents.List>().Last().StartIndex);
+            Assert.Contains("参考[3] [图片]", text);
+            Assert.Contains("[3] 说明", text);
+            Assert.Equal(source, result.RawText);
+            return true;
+        });
+    }
+
     [Fact]
     public void RenderDetailed_RendersCoreBlocksAndInlineFormatting()
     {
@@ -146,7 +205,8 @@ public sealed class MarkdownRendererTests
             var result = MarkdownRenderer.RenderDetailed(markdown);
             Assert.DoesNotContain(result.Document.Blocks.OfType<BlockUIContainer>(), block => block.Child is Image);
             var text = new TextRange(result.Document.ContentStart, result.Document.ContentEnd).Text;
-            Assert.DoesNotContain("secret", text);
+            Assert.Contains("secret", text);
+            Assert.DoesNotContain("https://", text);
             Assert.Contains("alert(1)", text); // DisableHtml leaves raw HTML as inert text, never executable WPF content.
             return true;
         });

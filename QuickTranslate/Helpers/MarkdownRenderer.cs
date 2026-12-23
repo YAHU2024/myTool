@@ -4,6 +4,8 @@ using System.Windows.Documents;
 using System.Windows.Media;
 using Markdig;
 using Markdig.Extensions.Tables;
+using Markdig.Extensions.Footnotes;
+using Markdig.Extensions.TaskLists;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -215,7 +217,25 @@ internal static class MarkdownRenderer
                 case Markdig.Extensions.Tables.Table table:
                     target.Add(CreateTable(table, codeBlocks, fontSize, isFinal));
                     break;
-                case HtmlBlock:
+                case Footnote note:
+                    var section = new Section();
+                    AppendBlocks(note, section.Blocks, codeBlocks, fontSize, isFinal);
+                    if (section.Blocks.FirstBlock is not Paragraph first)
+                    {
+                        first = new Paragraph();
+                        if (section.Blocks.FirstBlock is { } blockStart)
+                            section.Blocks.InsertBefore(blockStart, first);
+                        else
+                            section.Blocks.Add(first);
+                    }
+                    var label = new Run(FootnoteLabel(note) + " ");
+                    if (first.Inlines.FirstInline is { } inlineStart)
+                        first.Inlines.InsertBefore(inlineStart, label);
+                    else
+                        first.Inlines.Add(label);
+                    target.Add(section);
+                    break;
+                case LinkReferenceDefinitionGroup:
                     break;
                 case ContainerBlock container:
                     AppendBlocks(container, target, codeBlocks, fontSize, isFinal);
@@ -223,9 +243,14 @@ internal static class MarkdownRenderer
                 case LeafBlock leaf when leaf.Inline is not null:
                     target.Add(CreateParagraph(leaf));
                     break;
+                case LeafBlock leaf:
+                    target.Add(new Paragraph(new Run(leaf.Lines.ToString())));
+                    break;
             }
         }
     }
+
+    private static string FootnoteLabel(Footnote note) => $"[{note.Label?.TrimStart('^') ?? note.Order.ToString()}]";
 
     private static Paragraph CreateHeading(HeadingBlock heading, double fontSize)
     {
@@ -353,6 +378,7 @@ internal static class MarkdownRenderer
     {
         var list = new System.Windows.Documents.List
         {
+            StartIndex = source.IsOrdered && int.TryParse(source.OrderedStart, out var start) && start > 0 ? start : 1,
             MarkerStyle = source.IsOrdered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
             Margin = new Thickness(18, 2, 0, 7),
             Padding = new Thickness(6, 0, 0, 0)
@@ -454,15 +480,36 @@ internal static class MarkdownRenderer
                     });
                     break;
                 case EmphasisInline emphasis:
-                    var span = new Span
+                    var span = new Span();
+                    if (emphasis.DelimiterChar == '~' && emphasis.DelimiterCount == 2)
+                        span.TextDecorations = TextDecorations.Strikethrough;
+                    else
                     {
-                        FontWeight = emphasis.DelimiterCount >= 2 ? FontWeights.Bold : FontWeights.Normal,
-                        FontStyle = emphasis.DelimiterCount % 2 == 1 ? FontStyles.Italic : FontStyles.Normal
-                    };
+                        if (emphasis.DelimiterCount >= 2)
+                            span.FontWeight = FontWeights.Bold;
+                        if (emphasis.DelimiterCount % 2 == 1)
+                            span.FontStyle = FontStyles.Italic;
+                    }
                     AppendInlines(emphasis.FirstChild, span.Inlines);
                     target.Add(span);
                     break;
+                case HtmlEntityInline entity:
+                    target.Add(new Run(entity.Transcoded.ToString()));
+                    break;
+                case TaskList task:
+                    target.Add(new Run(task.Checked ? "☑" : "☐"));
+                    break;
+                case FootnoteLink reference:
+                    if (!reference.IsBackLink)
+                        target.Add(new Run(FootnoteLabel(reference.Footnote)) { Foreground = MutedBrush });
+                    break;
                 case LinkInline link when link.IsImage:
+                    if (link.FirstChild is null)
+                        target.Add(new Run("[图片]"));
+                    else if (link.Parent is LinkInline)
+                        AppendInlines(link.FirstChild, target);
+                    else
+                        AppendLink(link, target);
                     break;
                 case LinkInline link:
                     AppendLink(link, target);
@@ -473,7 +520,8 @@ internal static class MarkdownRenderer
                 case LineBreakInline:
                     target.Add(new LineBreak());
                     break;
-                case HtmlInline:
+                case HtmlInline html:
+                    target.Add(new Run(html.Tag));
                     break;
                 case ContainerInline container:
                     AppendInlines(container.FirstChild, target);
