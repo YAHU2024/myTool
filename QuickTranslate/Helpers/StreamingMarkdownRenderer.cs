@@ -31,11 +31,23 @@ internal sealed class StreamingMarkdownRenderer
     private string? _activePlainText;
     private int _tableHeaderEnd;
     private int _tableRowEnd;
+    private FootnoteLineState _footnoteLine = FootnoteLineState.LineStart;
+    private int _footnoteIndent;
     internal int StableCharacterCount => CommittedCharacterCount + _tableRowEnd;
     private int _renderFrameCount;
     private double _totalRenderDurationMs;
     private double _maxRenderDurationMs;
     private long _allocatedBytes;
+
+    private enum FootnoteLineState
+    {
+        LineStart,
+        LeadingSpace,
+        AfterBracket,
+        InDefinition,
+        AfterCloseBracket,
+        Other
+    }
 
     public StreamingMarkdownRenderer(
         double fontSize,
@@ -113,13 +125,21 @@ internal sealed class StreamingMarkdownRenderer
             return true;
 
         if (!displayedRawText.StartsWith(_displayedRawText, StringComparison.Ordinal))
+        {
             ResetDocumentState();
+            ResetFootnoteLine();
+        }
 
         var appended = displayedRawText[_displayedRawText.Length..];
         var candidateTail = _pendingSource.Append(appended).ToString();
-        // Footnote definitions can change earlier references and vice versa.
-        var commitLength = candidateTail.Contains("[^", StringComparison.Ordinal)
-            ? 0 : FindStablePrefixLength(candidateTail);
+        // Footnote references resolve when a definition line arrives. Rebuild the visible
+        // document once at that point; later chunks keep committing incrementally.
+        if (CompletesFootnoteDefinition(appended))
+        {
+            ResetDocumentState();
+            candidateTail = displayedRawText;
+        }
+        var commitLength = FindStablePrefixLength(candidateTail);
         var stableSource = candidateTail[..commitLength];
         var activeSource = candidateTail[commitLength..];
 
@@ -300,6 +320,72 @@ internal sealed class StreamingMarkdownRenderer
     {
         _rawText = string.Empty;
         ResetDocumentState();
+        ResetFootnoteLine();
+    }
+
+    private void ResetFootnoteLine()
+    {
+        _footnoteLine = FootnoteLineState.LineStart;
+        _footnoteIndent = 0;
+    }
+
+    // Equivalent to scanning lines for an optional <=3-space indent, "[^" and a "]:" pair,
+    // kept incremental because "[^label]" and ":" may arrive in different chunks. A false
+    // positive (e.g. "[^x]" followed by another "]:") only costs one extra rebuild.
+    private bool CompletesFootnoteDefinition(string appended)
+    {
+        var completed = false;
+        foreach (var character in appended)
+        {
+            if (character == '\n')
+            {
+                ResetFootnoteLine();
+                continue;
+            }
+
+            switch (_footnoteLine)
+            {
+                case FootnoteLineState.LineStart:
+                    if (character == '[')
+                        _footnoteLine = FootnoteLineState.AfterBracket;
+                    else if (character == ' ')
+                    {
+                        _footnoteIndent = 1;
+                        _footnoteLine = FootnoteLineState.LeadingSpace;
+                    }
+                    else
+                        _footnoteLine = FootnoteLineState.Other;
+                    break;
+                case FootnoteLineState.LeadingSpace:
+                    if (character == '[')
+                        _footnoteLine = FootnoteLineState.AfterBracket;
+                    else if (character == ' ' && _footnoteIndent < 3)
+                        _footnoteIndent++;
+                    else
+                        _footnoteLine = FootnoteLineState.Other;
+                    break;
+                case FootnoteLineState.AfterBracket:
+                    _footnoteLine = character == '^'
+                        ? FootnoteLineState.InDefinition : FootnoteLineState.Other;
+                    break;
+                case FootnoteLineState.InDefinition:
+                    if (character == ']')
+                        _footnoteLine = FootnoteLineState.AfterCloseBracket;
+                    break;
+                case FootnoteLineState.AfterCloseBracket:
+                    if (character == ':')
+                    {
+                        completed = true;
+                        _footnoteLine = FootnoteLineState.Other;
+                    }
+                    else if (character != ']')
+                        _footnoteLine = FootnoteLineState.InDefinition;
+                    break;
+                case FootnoteLineState.Other:
+                    break;
+            }
+        }
+        return completed;
     }
 
     private void ResetDocumentState()
