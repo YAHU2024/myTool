@@ -7,6 +7,100 @@ namespace QuickTranslate.Tests;
 
 public sealed class MarkdownRendererTests
 {
+    [Theory]
+    [InlineData("GET /api/{id}/users/{userId}")]
+    [InlineData("{name} 与 {key: value}")]
+    [InlineData("2025~2026、版本 v1.0~v1.2")]
+    [InlineData("x^2 + y^2，==标记== ++新增++ H~2~O")]
+    public void LiteralMeaningSurvivesStreamingAndCommit(string source)
+    {
+        RunInSta(() =>
+        {
+            static string Read(FlowDocument doc) => new TextRange(doc.ContentStart, doc.ContentEnd).Text.TrimEnd();
+            var stream = new StreamingMarkdownRenderer(16, 20000);
+            Assert.True(stream.Update(source[..3]));
+            Assert.True(stream.Update(source));
+            Assert.Equal(source, Read(stream.Document));
+            Assert.True(stream.Update(source + "\n\n"));
+            Assert.Equal(source, Read(stream.Document));
+            Assert.Equal(source, Read(MarkdownRenderer.RenderDetailed(source, isFinal: true).Document));
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StreamingFootnoteStaysLiteralUntilCompletedRender()
+    {
+        RunInSta(() =>
+        {
+            var stream = new StreamingMarkdownRenderer(16, 20000);
+            var source = "参考[^7]\n\n";
+            Assert.True(stream.Update(source));
+            source += "[^7]: 说明\n\n";
+            Assert.True(stream.Update(source));
+            var doc = stream.Document;
+            Assert.Equal(
+                "参考[^7]\n[^7]: 说明",
+                new TextRange(doc.ContentStart, doc.ContentEnd).Text.TrimEnd().ReplaceLineEndings("\n"));
+            var completed = MarkdownRenderer.RenderDetailed(source, isFinal: true).Document;
+            Assert.Equal(
+                "参考[7]\n[7] 说明",
+                new TextRange(completed.ContentStart, completed.ContentEnd).Text.TrimEnd().ReplaceLineEndings("\n"));
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PreservesSemanticMarkersAndEntityText()
+    {
+        RunInSta(() =>
+        {
+            const string source = "~~取消~~ **允许** a &lt; b &amp;&amp; c &gt; d\n\n- [x] OK\n- [ ] TODO\n\n5. Five\n6. Six\n\n参考[^3] ![](file:///x)\n\n[^3]: 说明";
+            var result = MarkdownRenderer.RenderDetailed(source);
+            var doc = result.Document;
+            var text = new TextRange(doc.ContentStart, doc.ContentEnd).Text;
+            Assert.Contains("a < b && c > d", text);
+            var spans = ((Paragraph)doc.Blocks.FirstBlock!).Inlines.OfType<Span>().ToArray();
+            Assert.Equal(System.Windows.TextDecorations.Strikethrough, spans[0].TextDecorations);
+            Assert.Equal(System.Windows.FontWeights.Normal, spans[0].FontWeight);
+            Assert.Equal(System.Windows.FontWeights.Bold, spans[1].FontWeight);
+            Assert.Contains("☑ OK", text);
+            Assert.Contains("☐ TODO", text);
+            Assert.Equal(5, doc.Blocks.OfType<System.Windows.Documents.List>().Last().StartIndex);
+            Assert.Contains("参考[3] [图片]", text);
+            Assert.Contains("[3] 说明", text);
+            Assert.Equal(source, result.RawText);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void NestedListsBoundIndentationAndKeepFenceLanguagesCopyable()
+    {
+        RunInSta(() =>
+        {
+            var source = string.Join("\n", Enumerable.Range(0, 13).Select(i => new string(' ', 2 * i) + $"- item{i}"));
+            string[] languages = ["math", "latex", "mermaid"];
+            foreach (var language in languages)
+                source += $"\n\n```{language}\n$x$\n```";
+            var result = MarkdownRenderer.RenderDetailed(source, isFinal: true);
+            var current = result.Document.Blocks.FirstBlock;
+            double indent = 0;
+            int depth = 0;
+            while (current is System.Windows.Documents.List list)
+            {
+                depth++;
+                indent += list.Margin.Left + list.Padding.Left;
+                current = list.ListItems.FirstListItem!.Blocks.LastBlock;
+            }
+            Assert.Equal(13, depth);
+            Assert.True(indent <= 120);
+            Assert.Equal(languages, result.CodeBlocks.Select(code => code.Language));
+            Assert.All(result.CodeBlocks, code => Assert.Equal("$x$", code.Code));
+            return true;
+        });
+    }
+
     [Fact]
     public void RenderDetailed_RendersCoreBlocksAndInlineFormatting()
     {
@@ -65,6 +159,49 @@ public sealed class MarkdownRendererTests
         });
     }
 
+    [Theory]
+    [InlineData("$x$")]
+    [InlineData("x")]
+    public void SelectionKeepsEachCellAndCodeOnce(string value)
+    {
+        RunInSta(() =>
+        {
+            var source = $"前文\n\n| 项 | 值 |\n| --- | --- |\n| FOO | {value} |\n| BAR | 2 |\n\n```python\nprint(123)\n```\n\n后文";
+            var doc = MarkdownRenderer.Render(source);
+            var range = new TextRange(doc.ContentStart, doc.ContentEnd);
+            var text = UI.MarkdownInteraction.SelectionWithFormulas(range) ?? range.Text;
+            Assert.Equal($"前文\n项\t值\nFOO\t{value}\nBAR\t2\nprint(123)\n后文", text.ReplaceLineEndings("\n").TrimEnd());
+            return true;
+        });
+    }
+
+    [Fact]
+    public void TableSelectionRespectsPartialTextRectanglesAndLiteralCode()
+    {
+        RunInSta(() =>
+        {
+            var doc = MarkdownRenderer.Render("| 项 | 值 |\n| :---: | ---: |\n| FOO | $x$ |\n| BAR | 2 |\n| 甲<br>乙 | `<br>` |\n| a\\|b | $|x|$ |");
+            var grid = Assert.IsType<MarkdownTableView>(Assert.IsType<BlockUIContainer>(doc.Blocks.FirstBlock).Child);
+            var rows = grid.Table.RowGroups[0].Rows;
+            var selection = grid.Host.Selection;
+            TextPointer Start(int i) => ((Run)((Paragraph)rows[i].Cells[0].Blocks.FirstBlock!).Inlines.FirstInline!).ContentStart;
+            string Read() => (UI.MarkdownInteraction.SelectionWithFormulas(selection) ?? selection.Text).ReplaceLineEndings("\n");
+            Assert.Equal(System.Windows.TextAlignment.Center, rows[0].Cells[0].TextAlignment);
+            Assert.Equal(System.Windows.TextAlignment.Right, rows[1].Cells[1].TextAlignment);
+            selection.Select(Start(1).GetPositionAtOffset(1), Start(1).GetPositionAtOffset(3));
+            Assert.Equal("OO", Read());
+            selection.Select(Start(1), Start(2).GetPositionAtOffset(2));
+            Assert.Equal("FOO\nBAR", Read());
+            selection.Select(Start(1), rows[1].Cells[1].Blocks.FirstBlock!.ContentEnd);
+            Assert.Equal("FOO", Read());
+            selection.Select(Start(1), rows[1].Cells[1].ElementEnd);
+            Assert.Equal("FOO\t$x$", Read());
+            grid.Host.SelectAll();
+            Assert.Equal("项\t值\nFOO\t$x$\nBAR\t2\n甲\n乙\t<br>\na|b\t$|x|$", Read());
+            return true;
+        });
+    }
+
     [Fact]
     public void RenderDetailed_RendersPipeTable()
     {
@@ -73,7 +210,7 @@ public sealed class MarkdownRendererTests
         RunInSta(() =>
         {
             var result = MarkdownRenderer.RenderDetailed(markdown);
-            var table = Assert.IsType<Table>(Assert.Single(result.Document.Blocks));
+            var table = Assert.IsType<MarkdownTableView>(Assert.IsType<BlockUIContainer>(Assert.Single(result.Document.Blocks)).Child).Table;
             Assert.Equal(2, table.Columns.Count);
             Assert.Equal(2, Assert.Single(table.RowGroups).Rows.Count);
             return true;
@@ -103,7 +240,7 @@ public sealed class MarkdownRendererTests
             Assert.Same(code, copyButton.Tag);
             Assert.False(copyButton.Focusable);
             Assert.False(copyButton.IsTabStop);
-            var codeHost = Assert.IsType<RichTextBox>(panel.Children[1]);
+            var codeHost = Assert.IsType<RichTextBox>(Assert.IsType<MarkdownScrollViewer>(panel.Children[1]).Content);
             Assert.True(codeHost.IsReadOnly);
             Assert.True(codeHost.Focusable);
             Assert.False(codeHost.IsTabStop);
@@ -121,6 +258,36 @@ public sealed class MarkdownRendererTests
     public void IsSafeLink_AllowsOnlyAbsoluteHttpAndHttps(string value, bool expected)
     {
         Assert.Equal(expected, MarkdownRenderer.IsSafeLink(value, out _));
+    }
+
+    [Theory]
+    [InlineData("https://example.org/page", true)]
+    [InlineData("http://example.org/", true)]
+    [InlineData("file:///C:/test", false)]
+    [InlineData("relative", false)]
+    public void NestedMarkdownHostsOpenOnlySafeLinksOnce(string address, bool allowed)
+    {
+        RunInSta(() =>
+        {
+            var link = new Hyperlink(new Run("示例"));
+            var inner = new RichTextBox(new FlowDocument(new Paragraph(link)));
+            var outer = new RichTextBox(new FlowDocument(new BlockUIContainer(inner)));
+            var opened = new List<Uri>();
+            UI.MarkdownInteraction.AttachActions(outer, opened.Add);
+            UI.MarkdownInteraction.AttachActions(inner, opened.Add);
+            var uri = new Uri(address, UriKind.RelativeOrAbsolute);
+            var request = new System.Windows.Navigation.RequestNavigateEventArgs(uri, "")
+            {
+                RoutedEvent = Hyperlink.RequestNavigateEvent
+            };
+            link.RaiseEvent(request);
+            Assert.True(request.Handled);
+            if (allowed)
+                Assert.Equal(uri, Assert.Single(opened));
+            else
+                Assert.Empty(opened);
+            return true;
+        });
     }
 
     [Fact]
@@ -146,7 +313,8 @@ public sealed class MarkdownRendererTests
             var result = MarkdownRenderer.RenderDetailed(markdown);
             Assert.DoesNotContain(result.Document.Blocks.OfType<BlockUIContainer>(), block => block.Child is Image);
             var text = new TextRange(result.Document.ContentStart, result.Document.ContentEnd).Text;
-            Assert.DoesNotContain("secret", text);
+            Assert.Contains("secret", text);
+            Assert.DoesNotContain("https://", text);
             Assert.Contains("alert(1)", text); // DisableHtml leaves raw HTML as inert text, never executable WPF content.
             return true;
         });
@@ -195,7 +363,7 @@ public sealed class MarkdownRendererTests
             var container = Assert.IsType<BlockUIContainer>(Assert.Single(result.Document.Blocks));
             var border = Assert.IsType<Border>(container.Child);
             var panel = Assert.IsType<DockPanel>(border.Child);
-            var codeText = Assert.IsType<RichTextBox>(panel.Children[1]);
+            var codeText = Assert.IsType<RichTextBox>(Assert.IsType<MarkdownScrollViewer>(panel.Children[1]).Content);
             Assert.Equal(
                 code.Code,
                 new TextRange(codeText.Document.ContentStart, codeText.Document.ContentEnd).Text.TrimEnd('\r', '\n'));
@@ -214,7 +382,7 @@ public sealed class MarkdownRendererTests
             var container = Assert.IsType<BlockUIContainer>(Assert.Single(result.Document.Blocks));
             var border = Assert.IsType<Border>(container.Child);
             var panel = Assert.IsType<DockPanel>(border.Child);
-            var codeText = Assert.IsType<RichTextBox>(panel.Children[1]);
+            var codeText = Assert.IsType<RichTextBox>(Assert.IsType<MarkdownScrollViewer>(panel.Children[1]).Content);
             var paragraph = Assert.IsType<Paragraph>(Assert.Single(codeText.Document.Blocks));
             Assert.True(paragraph.Inlines.OfType<Run>().Count() > 1);
             return true;
@@ -268,9 +436,32 @@ public sealed class MarkdownRendererTests
             Assert.Equal("python", code.Language);
             var container = Assert.IsType<BlockUIContainer>(Assert.Single(result.Document.Blocks));
             var panel = Assert.IsType<DockPanel>(Assert.IsType<Border>(container.Child).Child);
-            var codeText = Assert.IsType<RichTextBox>(panel.Children[1]);
+            var codeText = Assert.IsType<RichTextBox>(Assert.IsType<MarkdownScrollViewer>(panel.Children[1]).Content);
             var paragraph = Assert.IsType<Paragraph>(Assert.Single(codeText.Document.Blocks));
             Assert.True(paragraph.Inlines.OfType<Run>().Count() > 1);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("前言\n\n", "\n结束")]
+    public void OversizedTablePreviewsCompleteRowsAndRetainsFullSource(string prefix, string suffix)
+    {
+        RunInSta(() =>
+        {
+            var header = "| 项 | 值 |\n| --- | ---: |\n";
+            var rows = Enumerable.Range(1, 255).Select(i => $"| {i} | {new string('a', 90)} |\n").ToArray();
+            var source = prefix + header + string.Concat(rows) + suffix;
+            var preview = MarkdownRenderer.RenderDetailed(source);
+            Assert.True(preview.IsCollapsed);
+            Assert.Equal(215, preview.HiddenTableRows);
+            Assert.Equal(prefix + header + string.Concat(rows.Take(40)).TrimEnd(), preview.DisplayedRawText);
+            Assert.Equal(source, preview.RawText);
+            var full = MarkdownRenderer.RenderDetailed(source, int.MaxValue);
+            var view = Assert.IsType<MarkdownTableView>(full.Document.Blocks.OfType<BlockUIContainer>().Single().Child);
+            Assert.Equal(256, view.Table.RowGroups[0].Rows.Count);
+            Assert.Equal(source, full.DisplayedRawText);
             return true;
         });
     }

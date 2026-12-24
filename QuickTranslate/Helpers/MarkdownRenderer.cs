@@ -3,7 +3,11 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Media;
 using Markdig;
+using QuickTranslate.Core;
+using QuickTranslate.UI;
 using Markdig.Extensions.Tables;
+using Markdig.Extensions.Footnotes;
+using Markdig.Extensions.TaskLists;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
@@ -22,7 +26,8 @@ internal sealed record MarkdownRenderResult(
     IReadOnlyList<MarkdownCodeBlock> CodeBlocks,
     bool IsCollapsed,
     bool UsedPlainTextFallback,
-    Exception? Error);
+    Exception? Error,
+    int HiddenTableRows = 0);
 
 internal static class MarkdownRenderer
 {
@@ -57,7 +62,7 @@ internal static class MarkdownRenderer
             throw new ArgumentOutOfRangeException(nameof(fontSize));
 
         var markdown = Markdown.Parse(rawText, Pipeline);
-        var displayedRawText = GetDisplayText(rawText, markdown, maxDisplayCharacters);
+        var displayedRawText = GetDisplayText(rawText, markdown, maxDisplayCharacters, out var hiddenRows);
         var document = CreateDocument(fontSize);
         var codeBlocks = new List<MarkdownCodeBlock>();
         var displayedMarkdown = displayedRawText.Length == rawText.Length
@@ -71,7 +76,8 @@ internal static class MarkdownRenderer
             codeBlocks.AsReadOnly(),
             displayedRawText.Length != rawText.Length,
             false,
-            null);
+            null,
+            hiddenRows);
     }
 
     public static bool TryRender(
@@ -112,8 +118,9 @@ internal static class MarkdownRenderer
         return valid;
     }
 
-    private static string GetDisplayText(string rawText, MarkdownDocument markdown, int maxDisplayCharacters)
+    private static string GetDisplayText(string rawText, MarkdownDocument markdown, int maxDisplayCharacters, out int hiddenRows)
     {
+        hiddenRows = 0;
         if (rawText.Length <= maxDisplayCharacters)
             return rawText;
 
@@ -121,7 +128,23 @@ internal static class MarkdownRenderer
         foreach (var block in markdown)
         {
             if (block.Span.End >= maxDisplayCharacters)
+            {
+                // Use the physical end of a complete row. Markdig row spans can omit
+                // the final pipe, which matters for empty and escaped trailing fields.
+                if (block is Markdig.Extensions.Tables.Table table)
+                {
+                    const int previewRows = 40;
+                    for (int i = Math.Min(previewRows, table.Count - 1); i > 0; i--)
+                    {
+                        var end = rawText.IndexOfAny(['\r', '\n'], table[i].Span.End);
+                        if (end <= 0 || end > maxDisplayCharacters)
+                            continue;
+                        hiddenRows = table.Count - i - 1;
+                        return rawText[..end];
+                    }
+                }
                 break;
+            }
             finalEnd = block.Span.End;
         }
 
@@ -215,7 +238,25 @@ internal static class MarkdownRenderer
                 case Markdig.Extensions.Tables.Table table:
                     target.Add(CreateTable(table, codeBlocks, fontSize, isFinal));
                     break;
-                case HtmlBlock:
+                case Footnote note:
+                    var section = new Section();
+                    AppendBlocks(note, section.Blocks, codeBlocks, fontSize, isFinal);
+                    if (section.Blocks.FirstBlock is not Paragraph first)
+                    {
+                        first = new Paragraph();
+                        if (section.Blocks.FirstBlock is { } blockStart)
+                            section.Blocks.InsertBefore(blockStart, first);
+                        else
+                            section.Blocks.Add(first);
+                    }
+                    var label = new Run(FootnoteLabel(note) + " ");
+                    if (first.Inlines.FirstInline is { } inlineStart)
+                        first.Inlines.InsertBefore(inlineStart, label);
+                    else
+                        first.Inlines.Add(label);
+                    target.Add(section);
+                    break;
+                case LinkReferenceDefinitionGroup:
                     break;
                 case ContainerBlock container:
                     AppendBlocks(container, target, codeBlocks, fontSize, isFinal);
@@ -223,9 +264,14 @@ internal static class MarkdownRenderer
                 case LeafBlock leaf when leaf.Inline is not null:
                     target.Add(CreateParagraph(leaf));
                     break;
+                case LeafBlock leaf:
+                    target.Add(new Paragraph(new Run(leaf.Lines.ToString())));
+                    break;
             }
         }
     }
+
+    private static string FootnoteLabel(Footnote note) => $"[{note.Label?.TrimStart('^') ?? note.Order.ToString()}]";
 
     private static Paragraph CreateHeading(HeadingBlock heading, double fontSize)
     {
@@ -246,7 +292,7 @@ internal static class MarkdownRenderer
     {
         var paragraph = new Paragraph { Margin = new Thickness(0, 2, 0, 7) };
         if (block.Inline is not null)
-            AppendInlines(block.Inline.FirstChild, paragraph.Inlines);
+            AppendInlines(block.Inline.FirstChild, paragraph.Inlines, block.Parent is Markdig.Extensions.Tables.TableCell);
         return paragraph;
     }
 
@@ -322,9 +368,13 @@ internal static class MarkdownRenderer
             SelectionBrush = new SolidColorBrush(Color.FromRgb(0x4D, 0xB6, 0xAC)),
             SelectionOpacity = 0.45
         };
+        MarkdownSelection.Attach(text, code: true);
         var content = new DockPanel();
         content.Children.Add(header);
-        content.Children.Add(text);
+        var longest = code.Split('\n').Select(line => MeasureText(line.TrimEnd('\r'), text.Document.FontFamily, 13)).DefaultIfEmpty().Max();
+        text.MinWidth = Math.Ceiling(longest) + 36;
+        text.HorizontalAlignment = HorizontalAlignment.Left;
+        content.Children.Add(new MarkdownScrollViewer { Content = text, HorizontalContentAlignment = HorizontalAlignment.Left });
         var border = new Border
         {
             Background = CodeBackground,
@@ -351,11 +401,13 @@ internal static class MarkdownRenderer
         double fontSize,
         bool isFinal)
     {
+        var depth = ContainerDepth(source);
         var list = new System.Windows.Documents.List
         {
+            StartIndex = source.IsOrdered && int.TryParse(source.OrderedStart, out var start) && start > 0 ? start : 1,
             MarkerStyle = source.IsOrdered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
-            Margin = new Thickness(18, 2, 0, 7),
-            Padding = new Thickness(6, 0, 0, 0)
+            Margin = new Thickness(depth switch { < 3 => 18, < 7 => 6, _ => 0 }, 2, 0, 7),
+            Padding = new Thickness(depth < 7 ? 6 : 0, 0, 0, 0)
         };
         foreach (var child in source)
         {
@@ -368,13 +420,29 @@ internal static class MarkdownRenderer
         return list;
     }
 
+    private static int ContainerDepth(ContainerBlock block)
+    {
+        int depth = 0;
+        for (var parent = block.Parent; parent is not null; parent = parent.Parent)
+            if (parent is ListBlock or QuoteBlock)
+                depth++;
+        return depth;
+    }
+
     private static Section CreateQuote(QuoteBlock quote, List<MarkdownCodeBlock> codeBlocks, double fontSize, bool isFinal)
     {
         var section = new Section
         {
             Background = QuoteBackground,
             Foreground = MutedBrush,
-            Padding = new Thickness(12, 7, 10, 3),
+            BorderBrush = BorderBrush,
+            BorderThickness = new Thickness(2, 0, 0, 0),
+            Padding = ContainerDepth(quote) switch
+            {
+                < 3 => new Thickness(10, 7, 8, 3),
+                < 7 => new Thickness(5, 4, 2, 2),
+                _ => new Thickness(0)
+            },
             Margin = new Thickness(0, 4, 0, 8)
         };
         AppendBlocks(quote, section.Blocks, codeBlocks, fontSize, isFinal);
@@ -388,7 +456,12 @@ internal static class MarkdownRenderer
         Margin = new Thickness(0, 8, 0, 8)
     });
 
-    private static System.Windows.Documents.Table CreateTable(
+    private static double MeasureText(string text, FontFamily family, double size) =>
+        new FormattedText(text, System.Globalization.CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, new Typeface(family, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
+            size, TextBrush, 1).WidthIncludingTrailingWhitespace;
+
+    private static BlockUIContainer CreateTable(
         Markdig.Extensions.Tables.Table source,
         List<MarkdownCodeBlock> codeBlocks,
         double fontSize,
@@ -397,7 +470,7 @@ internal static class MarkdownRenderer
         var table = new System.Windows.Documents.Table
         {
             CellSpacing = 0,
-            Margin = new Thickness(0, 4, 0, 9)
+            Margin = new Thickness(0)
         };
         var columnCount = source.OfType<Markdig.Extensions.Tables.TableRow>()
             .Select(row => row.Count)
@@ -406,20 +479,69 @@ internal static class MarkdownRenderer
         for (var index = 0; index < columnCount; index++)
             table.Columns.Add(new TableColumn());
 
+        var widths = new double[columnCount];
+        var minimums = new double[columnCount];
         var group = new TableRowGroup();
         table.RowGroups.Add(group);
-        foreach (var sourceRow in source.OfType<Markdig.Extensions.Tables.TableRow>())
+        var view = new MarkdownTableView(table, widths, minimums, fontSize);
+        AppendTableRows(source, view, codeBlocks, fontSize, isFinal, 0);
+        return new BlockUIContainer(view)
+        {
+            Margin = new Thickness(0, 4, 0, 9)
+        };
+    }
+
+    internal static bool TryUpdateTable(MarkdownTableView view, string fragment, int keepRows, int expectedRows, double fontSize)
+    {
+        try
+        {
+            var markdown = Markdown.Parse(fragment, Pipeline);
+            if (markdown is not [Markdig.Extensions.Tables.Table table] ||
+                table.Count != expectedRows + 1 ||
+                table.Any(row => row is not Markdig.Extensions.Tables.TableRow cells || cells.Count != view.Table.Columns.Count))
+                return false;
+
+            var group = view.Table.RowGroups[0];
+            using (view.Host.DeclareChangeBlock())
+            {
+                while (group.Rows.Count > keepRows)
+                    group.Rows.RemoveAt(group.Rows.Count - 1);
+                AppendTableRows(table, view, [], fontSize, false, 1);
+            }
+            view.InvalidateColumns();
+            return true;
+        }
+        catch (Exception)
+        {
+            // The caller immediately rebuilds the complete tail or falls back to plain text.
+            return false;
+        }
+    }
+
+    private static void AppendTableRows(Markdig.Extensions.Tables.Table source, MarkdownTableView view,
+        List<MarkdownCodeBlock> codeBlocks, double fontSize, bool isFinal, int skip)
+    {
+        var family = new FontFamily(ConversationFontFamilyName);
+        foreach (var sourceRow in source.OfType<Markdig.Extensions.Tables.TableRow>().Skip(skip))
         {
             var row = new System.Windows.Documents.TableRow
             {
                 FontWeight = sourceRow.IsHeader ? FontWeights.SemiBold : FontWeights.Normal,
                 Background = sourceRow.IsHeader ? QuoteBackground : Brushes.Transparent
             };
-            group.Rows.Add(row);
+            view.Table.RowGroups[0].Rows.Add(row);
             foreach (var sourceCell in sourceRow.OfType<Markdig.Extensions.Tables.TableCell>())
             {
+                var index = row.Cells.Count;
+                var alignment = index < source.ColumnDefinitions.Count ? source.ColumnDefinitions[index].Alignment : null;
                 var cell = new System.Windows.Documents.TableCell
                 {
+                    TextAlignment = alignment switch
+                    {
+                        TableColumnAlign.Right => TextAlignment.Right,
+                        TableColumnAlign.Center => TextAlignment.Center,
+                        _ => TextAlignment.Left
+                    },
                     BorderBrush = BorderBrush,
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(7, 4, 7, 4)
@@ -428,12 +550,35 @@ internal static class MarkdownRenderer
                 if (cell.Blocks.Count == 0)
                     cell.Blocks.Add(new Paragraph());
                 row.Cells.Add(cell);
+                var natural = 0d;
+                var canWrap = true;
+                foreach (var paragraph in cell.Blocks.OfType<Paragraph>())
+                {
+                    paragraph.Margin = new Thickness(0);
+                    var line = 0d;
+                    for (var pos = paragraph.ContentStart; pos.CompareTo(paragraph.ContentEnd) < 0;
+                        pos = pos.GetNextContextPosition(LogicalDirection.Forward))
+                    {
+                        if (pos.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
+                            line += MeasureText(pos.GetTextInRun(LogicalDirection.Forward), family, fontSize);
+                        else if (pos.GetAdjacentElement(LogicalDirection.Forward) is MathFormulaView formula)
+                        {
+                            canWrap = false;
+                            // TeX source length is a poor predictor for matrices and fractions.
+                            line += 54;
+                            formula.ImageReady += () => view.IncludeWidth(index, formula.ImageWidth!.Value + 22, false);
+                        }
+                        else if (pos.GetAdjacentElement(LogicalDirection.Forward) is LineBreak)
+                            line = 0;
+                        natural = Math.Max(natural, line);
+                    }
+                }
+                view.IncludeWidth(index, natural + 22, canWrap);
             }
         }
-        return table;
     }
 
-    private static void AppendInlines(Markdig.Syntax.Inlines.Inline? source, InlineCollection target)
+    private static void AppendInlines(Markdig.Syntax.Inlines.Inline? source, InlineCollection target, bool inCell = false)
     {
         for (var current = source; current is not null; current = current.NextSibling)
         {
@@ -442,27 +587,58 @@ internal static class MarkdownRenderer
                 case MathMarkdown.FormulaInline formula:
                     target.Add(MathFormulaView.CreateInline(formula.Source, formula.Tex, formula.Display));
                     break;
+                case LiteralInline literal when inCell && !literal.IsFirstCharacterEscaped && literal.Content.AsSpan().Contains('<'):
+                    var pieces = System.Text.RegularExpressions.Regex.Split(literal.Content.ToString(), "(?i)<br ?/?>");
+                    for (var i = 0; i < pieces.Length; i++)
+                    {
+                        if (i > 0)
+                            target.Add(new LineBreak());
+                        target.Add(new Run(pieces[i]));
+                    }
+                    break;
                 case LiteralInline literal:
                     target.Add(new Run(literal.Content.ToString()));
                     break;
                 case CodeInline code:
                     target.Add(new Run(code.Content)
                     {
+                        Tag = ReadingTextKind.Code,
                         FontFamily = new FontFamily("Consolas"),
                         Background = CodeBackground,
                         Foreground = TextBrush
                     });
                     break;
                 case EmphasisInline emphasis:
-                    var span = new Span
+                    var span = new Span();
+                    if (emphasis.DelimiterChar == '~' && emphasis.DelimiterCount == 2)
+                        span.TextDecorations = TextDecorations.Strikethrough;
+                    else
                     {
-                        FontWeight = emphasis.DelimiterCount >= 2 ? FontWeights.Bold : FontWeights.Normal,
-                        FontStyle = emphasis.DelimiterCount % 2 == 1 ? FontStyles.Italic : FontStyles.Normal
-                    };
-                    AppendInlines(emphasis.FirstChild, span.Inlines);
+                        if (emphasis.DelimiterCount >= 2)
+                            span.FontWeight = FontWeights.Bold;
+                        if (emphasis.DelimiterCount % 2 == 1)
+                            span.FontStyle = FontStyles.Italic;
+                    }
+                    AppendInlines(emphasis.FirstChild, span.Inlines, inCell);
                     target.Add(span);
                     break;
+                case HtmlEntityInline entity:
+                    target.Add(new Run(entity.Transcoded.ToString()));
+                    break;
+                case TaskList task:
+                    target.Add(new Run(task.Checked ? "☑" : "☐"));
+                    break;
+                case FootnoteLink reference:
+                    if (!reference.IsBackLink)
+                        target.Add(new Run(FootnoteLabel(reference.Footnote)) { Foreground = MutedBrush });
+                    break;
                 case LinkInline link when link.IsImage:
+                    if (link.FirstChild is null)
+                        target.Add(new Run("[图片]"));
+                    else if (link.Parent is LinkInline)
+                        AppendInlines(link.FirstChild, target);
+                    else
+                        AppendLink(link, target);
                     break;
                 case LinkInline link:
                     AppendLink(link, target);
@@ -473,7 +649,8 @@ internal static class MarkdownRenderer
                 case LineBreakInline:
                     target.Add(new LineBreak());
                     break;
-                case HtmlInline:
+                case HtmlInline html:
+                    target.Add(new Run(html.Tag));
                     break;
                 case ContainerInline container:
                     AppendInlines(container.FirstChild, target);

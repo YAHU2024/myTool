@@ -47,7 +47,9 @@ internal static class Samples
 
         At dusk the sky cleared. 中文与 English、数字 2026、标点和括号（示例）混排。
 
-        从这里开始拖动，跨过空行选择下一段。
+        双击试试数据库、阅读体验、don't、in**ter**face 和 `get_user_name`。
+
+        三击这段文字的任意一行，检查是否选中了整个段落。也可以从这里开始拖动，跨过空行选择下一段。
 
         这是最后一段。试试双击选词、跨段复制和缩放窗口。
         """;
@@ -84,6 +86,7 @@ internal static class Samples
         ```
 
         ```python
+        user_name = "reader"
         print("A long line for testing narrow windows, text wrapping, selection and copying without losing characters.")
         ```
         """;
@@ -93,7 +96,7 @@ internal static class Samples
 
         | 日期 | 地点 | 温度 | 天气 | 备注 |
         | --- | --- | ---: | --- | --- |
-        | 周一 | 湖边 | 20°C | 晴 | 清晨无风 |
+        | 周一 | 湖边 | 20°C | 晴 | 湿度 65.5% |
         | 周二 | 山顶 | 13°C | 阴 | 一段可自动换行的长备注，用于检查窄窗口下的列宽 |
         | 周三 | 河谷 | 16°C | 雨 | sample_2026_0123456789 |
         """;
@@ -130,6 +133,77 @@ internal static class Samples
         最后一行保留 **粗体** 和公式 $x=1$。
         """;
 
+    private const string Integrity = """
+        ## 接口与版本说明
+
+        GET /api/{id}/users/{userId}
+
+        区间 2025~2026、版本 v1.0~v1.2。模板 {name} 与 {key: value}。
+
+        普通文本 x^2 + y^2，行内代码 `x^2 + y^2`，公式 $x^2 + y^2$。
+
+        ~~禁止发布~~ 与 **允许发布**，a &lt; b &amp;&amp; c &gt; d
+
+        - [x] 审核
+        - [ ] 发布
+
+        5. 执行
+        6. 检查
+
+        ![状态图](https://example.org/chart.png) · 参考[^3]
+
+        [^3]: 示例仅显示图片说明，未下载图片。
+        """;
+
+    private const string Selection = """
+        前文
+
+        | 项 | 值 |
+        | :--- | ---: |
+        | FOO | $x$ |
+        | BAR | 2 |
+
+        ```python
+        print(123)
+        ```
+
+        后文
+
+        | 名称 | 示例 | 说明 |
+        | --- | :---: | ---: |
+        | 分式 | $\frac{1}{2}$ | 甲<br>乙 |
+        | 矩阵 | $\begin{pmatrix}a&b\\c&d\end{pmatrix}$ | $|x|$ |
+        | 代码 | `a|b` | a\|b |
+        """;
+
+    internal static string Grid(int columns, int rows)
+    {
+        string Row(Func<int, string> value) =>
+            "| " + string.Join(" | ", Enumerable.Range(1, columns).Select(value)) + " |\n";
+        return Row(i => $"指标{i:D2}") + Row(i => i % 2 == 0 ? "---:" : ":---:") +
+            string.Concat(Enumerable.Range(1, rows).Select(r => Row(i => $"{r * 100 + i}.75%")));
+    }
+
+    private static string Nested() => string.Join("\n", Enumerable.Range(0, 13)
+        .Select(i => new string(' ', i * 2) + $"- 层级{i} 内容 abcdefghi")) + "\n\n" + """
+        > 引用
+        >
+        > > 第二层引用 [!NOTE] ==保留标记==
+
+        ```math
+        \frac{a}{b}
+        ```
+
+        ```latex
+        \begin{document}
+        ```
+
+        ```mermaid
+        graph TD
+         A-->B
+        ```
+        """ + "\n\nhttps://example.org/" + new string('a', 110);
+
     private static string Paragraphs(int count) => string.Join("\n\n",
         Enumerable.Range(1, count).Select(i => $"第 {i:D2} 段　沿着湖岸向北走，记录光线、水面与树影的变化。Scroll and select."));
 
@@ -145,6 +219,11 @@ internal static class Samples
         new("mixed", "混合内容", string.Join("\n\n", Lists, Sample, Table, Code, Plain), Paragraphs(12)),
         new("stream", "流式输出", Stream),
         new("broken", "异常内容", Broken),
+        new("integrity", "内容保真", Integrity),
+        new("selection", "混排取词", Selection),
+        new("wide", "宽表", "## 基准测试 · 24 列\n\n" + Grid(24, 2) + "\n表格结束。"),
+        new("large", "长表", "前言\n\n" + Grid(8, 255) + "\n结束"),
+        new("nested", "深层排版", Nested()),
         new("long", "长内容", Paragraphs(180))
     ];
 

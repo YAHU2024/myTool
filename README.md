@@ -264,6 +264,7 @@ QuickTranslate/
 │   ├── ContentTypeDetector.cs                          # 智能内容识别（Translation/Code/Term）
 │   ├── BrowserDetector.cs                              # 浏览器窗口感知
 │   ├── TerminalDetector.cs                             # 终端宿主识别与复制风险判断
+│   ├── ReadingSelection.cs                             # 阅读选词边界策略
 │   ├── SelectionCapturePolicy.cs                       # 选区复制动作安全策略
 │   ├── RecentSelectionCopyEvaluator.cs                 # 选中即复制判定（OSC52/copyOnSelection）
 │   ├── UiaCircuitBreaker.cs                            # UIA 失败熔断与恢复
@@ -380,6 +381,8 @@ QuickTranslate/
 │   ├── Logger.cs                                       # 异步日志器（JSON Lines/轮转/清理）
 │   ├── LogEvent.cs                                     # 结构化日志事件模型
 │   ├── MarkdownRenderer.cs                             # 安全 Markdown 渲染
+│   ├── MarkdownScrollViewer.cs                         # Markdown 局部横向滚动
+│   ├── MarkdownTableView.cs                            # 可选取的 Markdown 表格
 │   ├── MathMarkdown.cs                                 # Markdown 数学公式识别
 │   ├── MathFormulaRenderer.cs                          # 离线 MathJax 公式排版与缓存
 │   ├── MathFormulaView.cs                              # 数学公式显示与源码复制
@@ -393,6 +396,7 @@ QuickTranslate/
 ├── UI/                    # 用户界面
 │   ├── FloatingWindow.xaml/.cs                         # 悬浮窗（多模式/Markdown/TTS/图钉）
 │   ├── MarkdownInteraction.cs                          # Markdown 交互辅助
+│   ├── MarkdownSelection.cs                            # Markdown 双击选词与三击选段
 │   ├── RedDotWindow.xaml/.cs                           # 红点引导窗口
 │   ├── ScreenshotSelectionWindow.xaml/.cs              # 单显示器截图框选遮罩
 │   ├── ScreenshotTranslationOverlayWindow.xaml/.cs     # 截图译文覆盖窗口

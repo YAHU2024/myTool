@@ -227,6 +227,130 @@ public sealed class StreamingMarkdownRendererTests
     }
 
     [Fact]
+    public void PipeTableRetainsCompletedRowsAndCorrectsPartialSyntax()
+    {
+        RunInSta(() =>
+        {
+            var renderer = new StreamingMarkdownRenderer(16, int.MaxValue, true);
+            var source = "| 项 | 值 |\r\n| --- | ---: |\r\n| 0 | a\\|b |\r\n";
+            Assert.True(renderer.Update(source));
+            var doc = renderer.ActiveDocument!;
+            var view = Assert.IsType<MarkdownTableView>(Assert.IsType<BlockUIContainer>(doc.Blocks.FirstBlock).Child);
+            var first = view.Table.RowGroups[0].Rows[1];
+            for (var i = 1; i < 80; i++)
+            {
+                source += $"| {i} | $x";
+                Assert.True(renderer.Update(source));
+                source += "$ |\r\n";
+                Assert.True(renderer.Update(source));
+            }
+            Assert.Same(view, Assert.IsType<BlockUIContainer>(doc.Blocks.FirstBlock).Child);
+            Assert.Same(first, view.Table.RowGroups[0].Rows[1]);
+            Assert.Equal(81, view.Table.RowGroups[0].Rows.Count);
+            Assert.Equal(source.Length, renderer.StableCharacterCount);
+            Assert.True(renderer.ParsedCharacterCount < source.Length * 10);
+            static string? Read(FlowDocument d) => UI.MarkdownInteraction.SelectionWithFormulas(new TextRange(d.ContentStart, d.ContentEnd));
+            Assert.Equal(Read(MarkdownRenderer.Render(source)), Read(doc));
+            Assert.True(renderer.Update(source + "\r\n后文"));
+            Assert.Equal(Read(MarkdownRenderer.Render(source)), Read(renderer.Document));
+            Assert.True(renderer.Update("替换"));
+            Assert.Equal(0, renderer.StableCharacterCount);
+            Assert.Empty(doc.Blocks);
+            Assert.Equal("替换", renderer.ActivePlainText);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StreamingRegexProseKeepsStableCommitsAndIncrementalWorkBounded()
+    {
+        RunInSta(() =>
+        {
+            var renderer = new StreamingMarkdownRenderer(16, int.MaxValue);
+            var snapshot = string.Empty;
+            long fullDocumentParseCharacters = 0;
+
+            for (var index = 0; index < 120; index++)
+            {
+                snapshot += $"第 {index} 段：匹配 `[^\"\\s]+` 与\t制表符\n\n";
+                fullDocumentParseCharacters += snapshot.Length;
+                Assert.True(renderer.Update(snapshot));
+            }
+
+            Assert.Equal(snapshot.Length, renderer.StableCharacterCount);
+            Assert.Equal(0, renderer.ActiveCharacterCount);
+            Assert.True(renderer.ParsedCharacterCount < fullDocumentParseCharacters / 10);
+            var expected = MarkdownRenderer.RenderDetailed(snapshot, isFinal: true);
+            Assert.Equal(
+                new TextRange(expected.Document.ContentStart, expected.Document.ContentEnd).Text.TrimEnd(),
+                DocumentText(renderer.Document).TrimEnd());
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StreamingFootnoteStaysLiteralAndResumesIncrementalCommitsUntilCompleted()
+    {
+        RunInSta(() =>
+        {
+            var renderer = new StreamingMarkdownRenderer(16, int.MaxValue);
+            var snapshot = "参考[^7]\n\n";
+            Assert.True(renderer.Update(snapshot));
+            snapshot += "[^7]";
+            Assert.True(renderer.Update(snapshot));
+            snapshot += ": 说明\n\n";
+            Assert.True(renderer.Update(snapshot));
+            Assert.Equal(
+                "参考[^7]\n[^7]: 说明",
+                DocumentText(renderer.Document).TrimEnd().ReplaceLineEndings("\n"));
+            var committedBlock = renderer.Document.Blocks.FirstBlock;
+            var parsedAtDefinition = renderer.ParsedCharacterCount;
+
+            for (var index = 0; index < 50; index++)
+            {
+                snapshot += $"后续段落 {index}\n\n";
+                Assert.True(renderer.Update(snapshot));
+            }
+
+            Assert.Same(committedBlock, renderer.Document.Blocks.FirstBlock);
+            Assert.Equal(snapshot.Length, renderer.StableCharacterCount);
+            Assert.Equal(0, renderer.ActiveCharacterCount);
+            Assert.True(renderer.ParsedCharacterCount - parsedAtDefinition < snapshot.Length * 2);
+            var streamingText = DocumentText(renderer.Document).TrimEnd().ReplaceLineEndings("\n");
+            Assert.StartsWith("参考[^7]\n[^7]: 说明\n后续段落 0\n", streamingText);
+            Assert.EndsWith("\n后续段落 49", streamingText);
+            Assert.DoesNotContain("[7] 说明", streamingText);
+            var completed = MarkdownRenderer.RenderDetailed(snapshot, isFinal: true);
+            var completedText = new TextRange(completed.Document.ContentStart, completed.Document.ContentEnd)
+                .Text.TrimEnd().ReplaceLineEndings("\n");
+            Assert.StartsWith("参考[7]\n后续段落 0\n", completedText);
+            Assert.EndsWith("\n[7] 说明", completedText);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StreamingFootnoteEscapeLeavesCodeAndInlineCodeUntouched()
+    {
+        RunInSta(() =>
+        {
+            var renderer = new StreamingMarkdownRenderer(16, int.MaxValue);
+            var source = "行内 `[^7]: 说明` 与正则 `[^\"\\s]+`\n\n```\n[^7]: 说明\n```\n\n后文";
+            Assert.True(renderer.Update(source));
+            var text = DocumentText(renderer.Document).TrimEnd().ReplaceLineEndings("\n");
+            Assert.Contains("行内 [^7]: 说明 与正则 [^\"\\s]+", text);
+            Assert.DoesNotContain("\\[^", text);
+            Assert.EndsWith("后文", text);
+            var panel = (DockPanel)((Border)renderer.Document.Blocks.OfType<BlockUIContainer>().Single().Child).Child;
+            var code = (RichTextBox)panel.Children.OfType<MarkdownScrollViewer>().Single().Content;
+            Assert.Equal(
+                "[^7]: 说明",
+                new TextRange(code.Document.ContentStart, code.Document.ContentEnd).Text.TrimEnd());
+            return true;
+        });
+    }
+
+    [Fact]
     public void Update_ManyCompletedBlocksAvoidsFullDocumentReparseWork()
     {
         RunInSta(() =>

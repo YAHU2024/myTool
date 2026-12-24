@@ -135,6 +135,8 @@ internal sealed class ThoughtBlockView
         {
             Content = content,
             MaxHeight = MaxHeight,
+            // The parent and child both overlay a 4 DIP scrollbar at the right edge.
+            Margin = new Thickness(0, 0, 9, 0),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Focusable = false,
@@ -151,6 +153,7 @@ internal sealed class ThoughtBlockView
         Root.Child = _body;
         ConfigureMarkdownSelection(_stableHost);
         ConfigureMarkdownSelection(_activeHost);
+        MarkdownSelection.Attach(_activeTextHost);
         ConfigureTextSelection(_activeTextHost);
     }
 

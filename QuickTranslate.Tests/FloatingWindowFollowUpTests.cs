@@ -316,6 +316,29 @@ public sealed class FloatingWindowFollowUpTests
     }
 
     [SkippableFact]
+    public void StreamingExpansionSurvivesNextChunkAndCompletionButNotReplacement()
+    {
+        RunOnSta(window =>
+        {
+            var id = window.BeginReplacement();
+            var session = Guid.NewGuid();
+            var source = "start\n\n" + new string('a', 20001) + "\n\nend";
+            window.SetSessionView(session, ContentType.Translation,
+                new ModeResultState(ModeResultStatus.Loading, "", null, 1, 0, true));
+            window.UpdateTranslation(id, source);
+            Assert.Equal(Visibility.Visible, window.ExpandMarkdownButton.Visibility);
+            window.ExpandMarkdownButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateTranslation(id, source + "!");
+            Assert.Equal("end!", window.StreamingActiveTextHost.Text);
+            var completed = new ModeResultState(ModeResultStatus.Completed, source + "!", null, 1, 0, false);
+            window.SetSessionView(session, ContentType.Translation, completed);
+            Assert.Equal(Visibility.Collapsed, window.ExpandMarkdownButton.Visibility);
+            window.SetSessionView(Guid.NewGuid(), ContentType.Translation, completed);
+            Assert.Equal(Visibility.Visible, window.ExpandMarkdownButton.Visibility);
+        });
+    }
+
+    [SkippableFact]
     public void RootStreamingMarkdown_UsesSeparateStableAndActiveHosts()
     {
         RunOnSta(window =>
@@ -362,6 +385,30 @@ public sealed class FloatingWindowFollowUpTests
             Assert.Empty(window.StreamingStableMarkdownHost.Document.Blocks);
             Assert.Empty(window.StreamingActiveMarkdownHost.Document.Blocks);
             Assert.Equal(Visibility.Visible, window.MarkdownDocumentHost.Visibility);
+        });
+    }
+
+    [SkippableFact]
+    public void TableSelectionIsSharedByAnswersButThoughtsStayPrivate()
+    {
+        RunOnSta(window =>
+        {
+            var id = window.BeginReplacement();
+            const string source = "GET /{id}\n\n|项|值|\n|---|---|\n|FOO|$x$|\n\n";
+            var turn = new AnalysisFollowUpTurnState(1, "why", source, AnalysisFollowUpTurnStatus.Completed, 1);
+            window.SetSessionView(Guid.NewGuid(), ContentType.Analysis, Completed(source), Conversation([turn]));
+            window.BeginRootThought(id);
+            window.UpdateRootThought(id, source, false);
+            var thought = window.RootThoughtBlockForTests!.StableMarkdownHostForTests;
+            var panel = (StackPanel)((Border)window.AnalysisTurnsPanel.Children[0]).Child;
+            foreach (var host in new[] { window.MarkdownDocumentHost, panel.Children.OfType<RichTextBox>().Single(), thought })
+            {
+                host.SelectAll();
+                var selected = MarkdownInteraction.SelectionWithFormulas(host.Selection);
+                Assert.Contains("GET /{id}", selected);
+                Assert.Contains("FOO\t$x$", selected);
+                Assert.Equal(host != thought, window.TryGetSecondarySelectionFromFocusedElement(host, out _));
+            }
         });
     }
 
@@ -1339,6 +1386,60 @@ public sealed class FloatingWindowFollowUpTests
 
             window.ResumeAutoHide();
             Assert.False(window.IsAutoHideSuppressedForTests);
+        });
+    }
+
+    [SkippableTheory]
+    [InlineData("table")]
+    [InlineData("code")]
+    [InlineData("link")]
+    public void VisibleMarkdownTargetKeepsReadingPositionWhileOffscreenTargetsStillScroll(string target)
+    {
+        RunOnSta(window =>
+        {
+            window.Topmost = false;
+            window.SuspendAutoHide();
+            window.BeginReplacement();
+            window.Opacity = 0;
+            window.MaxHeight = 450;
+            var padding = string.Concat(Enumerable.Repeat("正文\n\n", 32));
+            const string body = "| 项 | 值 |\n| --- | --- |\n| FOO | 123 |\n\n```python\nprint(123)\n```\n\n";
+            const string link = "[示例](https://example.org/)\n\n";
+            window.SetSessionView(Guid.NewGuid(), ContentType.Translation, Completed("initial"));
+            window.Show();
+            PumpDispatcher();
+            // Reuse the loaded host, as on scene changes and stream completion.
+            window.SetSessionView(Guid.NewGuid(), ContentType.Translation, Completed(padding + body + link + padding + link));
+            PumpDispatcher();
+            var page = window.TranslationScroller;
+            var doc = window.MarkdownDocumentHost.Document;
+            var embedded = doc.Blocks.OfType<BlockUIContainer>().ToArray();
+            var grid = Assert.IsType<QuickTranslate.Helpers.MarkdownTableView>(embedded.First().Child);
+            var code = (DockPanel)((Border)embedded.Last().Child).Child;
+            var links = doc.Blocks.OfType<Paragraph>().SelectMany(p => p.Inlines.OfType<Hyperlink>()).ToArray();
+            page.ScrollToVerticalOffset(page.VerticalOffset + grid.TranslatePoint(new Point(), page).Y - 50);
+            PumpDispatcher();
+            var before = page.VerticalOffset;
+            Assert.True(before > 0);
+            // WPF relays the caret rectangle through the embedded viewer and the
+            // outer RichTextBox. Exercise that route without moving the system mouse.
+            switch (target)
+            {
+                case "table":
+                    grid.BringIntoView(new Rect(40, 38, 10, 16));
+                    break;
+                case "code":
+                    code.Children.OfType<ScrollViewer>().Single().BringIntoView(new Rect(20, 8, 10, 14));
+                    break;
+                case "link":
+                    links.First().BringIntoView();
+                    break;
+            }
+            PumpDispatcher();
+            Assert.Equal(before, page.VerticalOffset, 1);
+            links.Last().BringIntoView();
+            PumpDispatcher();
+            Assert.True(page.VerticalOffset > before);
         });
     }
 
