@@ -29,15 +29,23 @@ public sealed class MarkdownRendererTests
     }
 
     [Fact]
-    public void StreamingFootnoteResolvesAfterDefinitionArrives()
+    public void StreamingFootnoteStaysLiteralUntilCompletedRender()
     {
         RunInSta(() =>
         {
             var stream = new StreamingMarkdownRenderer(16, 20000);
-            Assert.True(stream.Update("参考[^7]\n\n"));
-            Assert.True(stream.Update("参考[^7]\n\n[^7]: 说明\n\n"));
+            var source = "参考[^7]\n\n";
+            Assert.True(stream.Update(source));
+            source += "[^7]: 说明\n\n";
+            Assert.True(stream.Update(source));
             var doc = stream.Document;
-            Assert.Equal("参考[7]\n[7] 说明", new TextRange(doc.ContentStart, doc.ContentEnd).Text.TrimEnd().ReplaceLineEndings("\n"));
+            Assert.Equal(
+                "参考[^7]\n[^7]: 说明",
+                new TextRange(doc.ContentStart, doc.ContentEnd).Text.TrimEnd().ReplaceLineEndings("\n"));
+            var completed = MarkdownRenderer.RenderDetailed(source, isFinal: true).Document;
+            Assert.Equal(
+                "参考[7]\n[7] 说明",
+                new TextRange(completed.ContentStart, completed.ContentEnd).Text.TrimEnd().ReplaceLineEndings("\n"));
             return true;
         });
     }

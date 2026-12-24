@@ -289,7 +289,7 @@ public sealed class StreamingMarkdownRendererTests
     }
 
     [Fact]
-    public void StreamingFootnoteDefinitionRebuildsOnceAndResumesIncrementalCommits()
+    public void StreamingFootnoteStaysLiteralAndResumesIncrementalCommitsUntilCompleted()
     {
         RunInSta(() =>
         {
@@ -301,7 +301,7 @@ public sealed class StreamingMarkdownRendererTests
             snapshot += ": 说明\n\n";
             Assert.True(renderer.Update(snapshot));
             Assert.Equal(
-                "参考[7]\n[7] 说明",
+                "参考[^7]\n[^7]: 说明",
                 DocumentText(renderer.Document).TrimEnd().ReplaceLineEndings("\n"));
             var committedBlock = renderer.Document.Blocks.FirstBlock;
             var parsedAtDefinition = renderer.ParsedCharacterCount;
@@ -316,17 +316,36 @@ public sealed class StreamingMarkdownRendererTests
             Assert.Equal(snapshot.Length, renderer.StableCharacterCount);
             Assert.Equal(0, renderer.ActiveCharacterCount);
             Assert.True(renderer.ParsedCharacterCount - parsedAtDefinition < snapshot.Length * 2);
-            // Streaming commits the footnote section at its definition; the completed render
-            // keeps Markdig's FootnoteGroup at the document end. Both resolve [7] and keep the note.
             var streamingText = DocumentText(renderer.Document).TrimEnd().ReplaceLineEndings("\n");
-            Assert.StartsWith("参考[7]\n[7] 说明\n后续段落 0\n", streamingText);
+            Assert.StartsWith("参考[^7]\n[^7]: 说明\n后续段落 0\n", streamingText);
             Assert.EndsWith("\n后续段落 49", streamingText);
+            Assert.DoesNotContain("[7] 说明", streamingText);
             var completed = MarkdownRenderer.RenderDetailed(snapshot, isFinal: true);
             var completedText = new TextRange(completed.Document.ContentStart, completed.Document.ContentEnd)
                 .Text.TrimEnd().ReplaceLineEndings("\n");
-            Assert.Contains("参考[7]", completedText);
-            Assert.Contains("[7] 说明", completedText);
-            Assert.Contains("后续段落 49", completedText);
+            Assert.StartsWith("参考[7]\n后续段落 0\n", completedText);
+            Assert.EndsWith("\n[7] 说明", completedText);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void StreamingFootnoteEscapeLeavesCodeAndInlineCodeUntouched()
+    {
+        RunInSta(() =>
+        {
+            var renderer = new StreamingMarkdownRenderer(16, int.MaxValue);
+            var source = "行内 `[^7]: 说明` 与正则 `[^\"\\s]+`\n\n```\n[^7]: 说明\n```\n\n后文";
+            Assert.True(renderer.Update(source));
+            var text = DocumentText(renderer.Document).TrimEnd().ReplaceLineEndings("\n");
+            Assert.Contains("行内 [^7]: 说明 与正则 [^\"\\s]+", text);
+            Assert.DoesNotContain("\\[^", text);
+            Assert.EndsWith("后文", text);
+            var panel = (DockPanel)((Border)renderer.Document.Blocks.OfType<BlockUIContainer>().Single().Child).Child;
+            var code = (RichTextBox)panel.Children.OfType<MarkdownScrollViewer>().Single().Content;
+            Assert.Equal(
+                "[^7]: 说明",
+                new TextRange(code.Document.ContentStart, code.Document.ContentEnd).Text.TrimEnd());
             return true;
         });
     }

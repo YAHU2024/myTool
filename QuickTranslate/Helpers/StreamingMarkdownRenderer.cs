@@ -31,23 +31,11 @@ internal sealed class StreamingMarkdownRenderer
     private string? _activePlainText;
     private int _tableHeaderEnd;
     private int _tableRowEnd;
-    private FootnoteLineState _footnoteLine = FootnoteLineState.LineStart;
-    private int _footnoteIndent;
     internal int StableCharacterCount => CommittedCharacterCount + _tableRowEnd;
     private int _renderFrameCount;
     private double _totalRenderDurationMs;
     private double _maxRenderDurationMs;
     private long _allocatedBytes;
-
-    private enum FootnoteLineState
-    {
-        LineStart,
-        LeadingSpace,
-        AfterBracket,
-        InDefinition,
-        AfterCloseBracket,
-        Other
-    }
 
     public StreamingMarkdownRenderer(
         double fontSize,
@@ -125,20 +113,10 @@ internal sealed class StreamingMarkdownRenderer
             return true;
 
         if (!displayedRawText.StartsWith(_displayedRawText, StringComparison.Ordinal))
-        {
             ResetDocumentState();
-            ResetFootnoteLine();
-        }
 
         var appended = displayedRawText[_displayedRawText.Length..];
         var candidateTail = _pendingSource.Append(appended).ToString();
-        // Footnote references resolve when a definition line arrives. Rebuild the visible
-        // document once at that point; later chunks keep committing incrementally.
-        if (CompletesFootnoteDefinition(appended))
-        {
-            ResetDocumentState();
-            candidateTail = displayedRawText;
-        }
         var commitLength = FindStablePrefixLength(candidateTail);
         var stableSource = candidateTail[..commitLength];
         var activeSource = candidateTail[commitLength..];
@@ -313,79 +291,76 @@ internal sealed class StreamingMarkdownRenderer
         }
 
         ParsedCharacterCount += source.Length;
-        return MarkdownRenderer.TryRenderBlocks(source, _fontSize, isFinal, out blocks);
+        return MarkdownRenderer.TryRenderBlocks(EscapeFootnoteDefinitions(source), _fontSize, isFinal, out blocks);
+    }
+
+    // While streaming, footnote definitions stay literal so references do not resolve
+    // mid-stream. The completed render parses them normally and moves notes to the end.
+    // Escaping the caret (not the bracket) avoids the "\[" display-math delimiter.
+    internal static string EscapeFootnoteDefinitions(string source)
+    {
+        if (!source.Contains("[^", StringComparison.Ordinal))
+            return source;
+
+        StringBuilder? builder = null;
+        var copiedUpTo = 0;
+        var inFence = false;
+        var fenceCharacter = '\0';
+        var fenceLength = 0;
+        var lineStart = 0;
+        while (lineStart < source.Length)
+        {
+            var lineFeed = source.IndexOf('\n', lineStart);
+            var lineEnd = lineFeed < 0 ? source.Length : lineFeed;
+            var line = source.AsSpan(lineStart, lineEnd - lineStart);
+            if (TryReadFence(line, out var marker, out var markerLength))
+            {
+                if (!inFence)
+                {
+                    inFence = true;
+                    fenceCharacter = marker;
+                    fenceLength = markerLength;
+                }
+                else if (marker == fenceCharacter && markerLength >= fenceLength && IsClosingFence(line, markerLength))
+                {
+                    inFence = false;
+                }
+            }
+            else if (!inFence && IsFootnoteDefinitionLine(line, out var bracketOffset))
+            {
+                var caret = lineStart + bracketOffset + 1;
+                builder ??= new StringBuilder(source.Length + 8);
+                builder.Append(source, copiedUpTo, caret - copiedUpTo);
+                builder.Append('\\');
+                copiedUpTo = caret;
+            }
+            if (lineFeed < 0)
+                break;
+            lineStart = lineFeed + 1;
+        }
+        return builder is null
+            ? source
+            : builder.Append(source, copiedUpTo, source.Length - copiedUpTo).ToString();
+    }
+
+    private static bool IsFootnoteDefinitionLine(ReadOnlySpan<char> line, out int bracketOffset)
+    {
+        bracketOffset = 0;
+        var offset = 0;
+        while (offset < line.Length && offset < 3 && line[offset] == ' ')
+            offset++;
+        if (offset + 2 >= line.Length || line[offset] != '[' || line[offset + 1] != '^')
+            return false;
+        if (line[(offset + 2)..].IndexOf("]:", StringComparison.Ordinal) < 0)
+            return false;
+        bracketOffset = offset;
+        return true;
     }
 
     private void Reset()
     {
         _rawText = string.Empty;
         ResetDocumentState();
-        ResetFootnoteLine();
-    }
-
-    private void ResetFootnoteLine()
-    {
-        _footnoteLine = FootnoteLineState.LineStart;
-        _footnoteIndent = 0;
-    }
-
-    // Equivalent to scanning lines for an optional <=3-space indent, "[^" and a "]:" pair,
-    // kept incremental because "[^label]" and ":" may arrive in different chunks. A false
-    // positive (e.g. "[^x]" followed by another "]:") only costs one extra rebuild.
-    private bool CompletesFootnoteDefinition(string appended)
-    {
-        var completed = false;
-        foreach (var character in appended)
-        {
-            if (character == '\n')
-            {
-                ResetFootnoteLine();
-                continue;
-            }
-
-            switch (_footnoteLine)
-            {
-                case FootnoteLineState.LineStart:
-                    if (character == '[')
-                        _footnoteLine = FootnoteLineState.AfterBracket;
-                    else if (character == ' ')
-                    {
-                        _footnoteIndent = 1;
-                        _footnoteLine = FootnoteLineState.LeadingSpace;
-                    }
-                    else
-                        _footnoteLine = FootnoteLineState.Other;
-                    break;
-                case FootnoteLineState.LeadingSpace:
-                    if (character == '[')
-                        _footnoteLine = FootnoteLineState.AfterBracket;
-                    else if (character == ' ' && _footnoteIndent < 3)
-                        _footnoteIndent++;
-                    else
-                        _footnoteLine = FootnoteLineState.Other;
-                    break;
-                case FootnoteLineState.AfterBracket:
-                    _footnoteLine = character == '^'
-                        ? FootnoteLineState.InDefinition : FootnoteLineState.Other;
-                    break;
-                case FootnoteLineState.InDefinition:
-                    if (character == ']')
-                        _footnoteLine = FootnoteLineState.AfterCloseBracket;
-                    break;
-                case FootnoteLineState.AfterCloseBracket:
-                    if (character == ':')
-                    {
-                        completed = true;
-                        _footnoteLine = FootnoteLineState.Other;
-                    }
-                    else if (character != ']')
-                        _footnoteLine = FootnoteLineState.InDefinition;
-                    break;
-                case FootnoteLineState.Other:
-                    break;
-            }
-        }
-        return completed;
     }
 
     private void ResetDocumentState()
