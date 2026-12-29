@@ -189,6 +189,8 @@ dotnet run
 
 After launch, the app minimizes to the system tray automatically. Right-click the tray icon to configure it.
 
+For online speech in a source build, run `python scripts/install-tts-runtime.py` at the repository root before starting the app. Both installers include a private speech runtime. Clicking Read Aloud sends the text to the Edge online speech service.
+
 Run `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` for local Markdown samples, including math, code, tables and collapsible thoughts. Change the width or streaming speed, or open the synthetic log preview. Press Esc to close. The demo uses a separate WebView2 profile and requires no translation service. See the [desktop checklist](docs/UI_VALIDATION.md) (Chinese).
 
 Once translation is complete, you can switch the current target language from the floating window status bar. This change only applies to the current text session and remains after refreshes, mode changes, and current-session model switching. A newly selected text restores the automatic language decision. The model button lets you temporarily use a saved model without changing the global default in settings.
@@ -207,8 +209,8 @@ Don't want to set up a development environment? Download the installer directly 
 
 | Edition | Size | Notes |
 |:-----|:-----|:-----|
-| **Full (recommended)** | ~85 MB | Self-contained runtime and local dictionary, ready to use → [Download the latest full edition](https://github.com/YAHU2024/myTool/releases/latest) |
-| **Standard** | ~47 MB | Includes the local dictionary but requires the [.NET 8 runtime](https://dotnet.microsoft.com/download/dotnet/8.0) → [All releases](https://github.com/YAHU2024/myTool/releases) |
+| **Full (recommended)** | See release | Self-contained runtime and local dictionary, ready to use → [Download the latest full edition](https://github.com/YAHU2024/myTool/releases/latest) |
+| **Standard** | See release | Includes the local dictionary but requires the [.NET 8 runtime](https://dotnet.microsoft.com/download/dotnet/8.0) → [All releases](https://github.com/YAHU2024/myTool/releases) |
 
 All historical versions, changelogs, and SHA256 checksums are on the [Releases page](https://github.com/YAHU2024/myTool/releases). After installation, the app minimizes to the system tray; right-click the tray icon to configure it.
 
@@ -330,7 +332,7 @@ QuickTranslate/
 │   ├── CrashRecoveryTracker.cs                         # Unclean-exit state and recovery-prompt tracking
 │   ├── ITtsService.cs                                  # TTS service interface
 │   ├── EdgeTtsService.cs                               # Edge TTS read-aloud service
-│   ├── EdgeTtsClient.cs                                # Edge TTS WebSocket client
+│   ├── EdgeTtsClient.cs                                # Edge TTS segmentation and speech worker lifecycle
 │   ├── TtsTextSelector.cs                              # TTS text selector
 │   ├── TtsSpeakException.cs                            # TTS exception class
 │   ├── IOcrService.cs                                  # Engine-agnostic OCR interface
@@ -470,8 +472,8 @@ Inno Setup generates two installers:
 
 | Edition | Size | Dependency |
 |:-----|:-----|:-----|
-| Standard | ~47 MB | Includes the local dictionary; requires the .NET 8 runtime |
-| Full | ~85 MB | Includes the local dictionary and is self-contained |
+| Standard | See release | Includes the local dictionary; requires the .NET 8 runtime |
+| Full | See release | Includes the local dictionary and is self-contained |
 
 ### Auto update
 

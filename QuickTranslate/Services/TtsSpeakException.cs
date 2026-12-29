@@ -12,6 +12,8 @@ public sealed class TtsSpeakException : Exception
     public const string Cancelled = "cancelled";
     public const string Protocol = "protocol";
     public const string Playback = "playback";
+    public const string Runtime = "runtime";
+    public const string Denied = "denied";
 
     public TtsSpeakException(
         string errorKind,
@@ -50,6 +52,8 @@ public sealed class TtsSpeakException : Exception
     {
         if (ex is TtsSpeakException speak)
             return speak.ErrorKind;
+        if (ex is TtsWorkerException worker)
+            return worker.ErrorKind;
 
         if (ex is OperationCanceledException)
             return userToken.IsCancellationRequested ? Cancelled : Timeout;
@@ -90,13 +94,15 @@ public sealed class TtsSpeakException : Exception
             WebSocket => "朗读失败：网络连接异常",
             Timeout => "朗读失败：超时",
             Playback => "朗读失败：播放异常",
+            Runtime => "朗读组件缺失或无法启动，请重新安装应用",
+            Denied => "朗读失败：在线服务或代理拒绝连接",
             Protocol => "朗读失败：协议错误",
             Cancelled => "朗读已取消",
             _ => "朗读失败"
         };
 
         if (string.Equals(selectionMode, TtsTextSelector.SelectionManual, StringComparison.Ordinal)
-            && errorKind is not Cancelled)
+            && errorKind is not (Cancelled or Runtime or Denied))
         {
             return core + "。可在设置中改用自动或与文本语言匹配的音色";
         }

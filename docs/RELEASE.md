@@ -107,6 +107,20 @@ powershell -ExecutionPolicy Bypass -File scripts\install-ocr-runtime.ps1
 两个发布目录，普通 build/test 不会重复复制这几百 MB。若运行时不存在，项目仍可
 构建，但正式发布预检会失败，避免安装后设置页误报“模型已安装但运行时缺失”。
 
+### 准备独立朗读组件
+
+在仓库根目录执行下列命令。首次准备需要联网，运行时与 OCR 隔离。普通构建可以缺少此目录，发布时必须包含。
+
+```powershell
+python scripts/install-tts-runtime.py
+& .\tts-runtime\python.exe -I -B .\scripts\tts-worker.py --check
+```
+
+脚本按 `scripts/tts-runtime.lock.json` 下载并校验嵌入式 Python、依赖和对应的 edge-tts 源码包。
+升级依赖时将旧的生成目录移出仓库，更新锁文件后重新准备，使用新的发布目录。
+两个版本均须从各自发布目录运行 `tts-runtime\python.exe -I -B tts-runtime\tts-worker.py --check`。
+该检查只加载依赖。另用合成的中英文样本检查在线朗读、第二段取消、再次朗读及退出后进程回收。
+
 ### 2.3 编译轻量版源文件（框架依赖，含词典和 OCR Worker 运行时）
 
 ```powershell

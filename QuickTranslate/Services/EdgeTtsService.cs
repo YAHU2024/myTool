@@ -1,5 +1,4 @@
 using System.IO;
-using System.Net.WebSockets;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -17,10 +16,11 @@ public sealed class EdgeTtsService : ITtsService
     private const int RetryDelayMinMs = 200;
     private const int RetryDelayMaxMs = 400;
 
-    private readonly EdgeTtsClient _client;
+    private readonly ITtsSynthesizer _client;
     private readonly Dispatcher _dispatcher;
     private readonly object _gate = new();
     private CancellationTokenSource? _speakCts;
+    private Task? _synthesis;
     private MediaPlayer? _player;
     private string? _currentTempFile;
     private long _speakId;
@@ -28,7 +28,7 @@ public sealed class EdgeTtsService : ITtsService
     private bool _disposed;
     private string? _lastUiHint;
 
-    public EdgeTtsService(EdgeTtsClient? client = null, Dispatcher? dispatcher = null)
+    public EdgeTtsService(ITtsSynthesizer? client = null, Dispatcher? dispatcher = null)
     {
         _client = client ?? new EdgeTtsClient();
         _dispatcher = dispatcher ?? Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
@@ -76,12 +76,7 @@ public sealed class EdgeTtsService : ITtsService
             _lastUiHint = null;
         }
 
-        if (previous is not null)
-        {
-            try { previous.Cancel(); }
-            catch { /* ignore */ }
-            previous.Dispose();
-        }
+        CancelSpeak(previous);
 
         RaiseStateChanged();
 
@@ -119,8 +114,16 @@ public sealed class EdgeTtsService : ITtsService
                 ["voice_source"] = plan.VoiceSource
             });
 
-            var (audio, attemptUsed, finalPlan) = await SynthesizeWithPolicyAsync(plan, linked.Token)
-                .ConfigureAwait(false);
+            Task<(byte[] Audio, int AttemptUsed, TtsTextSelector.SpeakPlan FinalPlan)> synthesis;
+            lock (_gate)
+            {
+                if (!ReferenceEquals(_speakCts, linked))
+                    return;
+                synthesis = SynthesizeWithPolicyAsync(plan, linked.Token);
+                _synthesis = synthesis;
+            }
+            var (audio, attemptUsed, finalPlan) = await synthesis.ConfigureAwait(false);
+            linked.Token.ThrowIfCancellationRequested();
 
             tempPath = CreateTempAudioPath();
             await File.WriteAllBytesAsync(tempPath, audio, linked.Token).ConfigureAwait(false);
@@ -204,24 +207,20 @@ public sealed class EdgeTtsService : ITtsService
             if (IsCurrentSpeak(speakId, linked))
             {
                 await StopPlaybackCoreAsync().ConfigureAwait(false);
-                DeleteTempFile(_currentTempFile);
-                DeleteTempFile(tempPath);
-                _currentTempFile = null;
                 lock (_gate)
                 {
                     if (ReferenceEquals(_speakCts, linked))
+                    {
                         _speakCts = null;
-                    _isBusy = false;
+                        _synthesis = null;
+                        _currentTempFile = null;
+                        _isBusy = false;
+                    }
                 }
-
-                linked.Dispose();
                 RaiseStateChanged();
             }
-            else
-            {
-                DeleteTempFile(tempPath);
-                linked.Dispose();
-            }
+            DeleteTempFile(tempPath);
+            linked.Dispose();
         }
 
         if (failure is not null && !cancelled)
@@ -231,24 +230,34 @@ public sealed class EdgeTtsService : ITtsService
     public async Task StopAsync()
     {
         CancellationTokenSource? cts;
+        Task? synthesis;
+        string? tempFile;
         lock (_gate)
         {
             cts = _speakCts;
+            synthesis = _synthesis;
+            tempFile = _currentTempFile;
             _speakCts = null;
+            _synthesis = null;
+            _currentTempFile = null;
             _isBusy = false;
         }
 
-        if (cts is not null)
-        {
-            try { cts.Cancel(); }
-            catch { /* ignore */ }
-            cts.Dispose();
-        }
-
+        CancelSpeak(cts);
         await StopPlaybackCoreAsync().ConfigureAwait(false);
-        DeleteTempFile(_currentTempFile);
-        _currentTempFile = null;
+        DeleteTempFile(tempFile);
         RaiseStateChanged();
+
+        // OnExit waits synchronously on the dispatcher. Only join the worker task,
+        // never the UI continuation of SpeakAsync. SpeakAsync owns its failure.
+        if (synthesis is not null)
+            await synthesis.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+    }
+
+    private static void CancelSpeak(CancellationTokenSource? source)
+    {
+        try { source?.Cancel(); }
+        catch (ObjectDisposedException) { /* The owning SpeakAsync already completed. */ }
     }
 
     public async ValueTask DisposeAsync()
@@ -257,14 +266,6 @@ public sealed class EdgeTtsService : ITtsService
             return;
         _disposed = true;
         await StopAsync().ConfigureAwait(false);
-        await RunOnDispatcherAsync(() =>
-        {
-            if (_player is null)
-                return;
-            try { _player.Close(); }
-            catch { /* ignore */ }
-            _player = null;
-        }).ConfigureAwait(false);
     }
 
     private async Task<(byte[] Audio, int AttemptUsed, TtsTextSelector.SpeakPlan FinalPlan)> SynthesizeWithPolicyAsync(
@@ -324,7 +325,8 @@ public sealed class EdgeTtsService : ITtsService
             {
                 last = ex;
                 lastKind = TtsSpeakException.Classify(ex, cancellationToken);
-                if (lastKind == TtsSpeakException.Cancelled || cancellationToken.IsCancellationRequested)
+                cancellationToken.ThrowIfCancellationRequested();
+                if (lastKind == TtsSpeakException.Cancelled)
                     throw;
 
                 var retryable = TtsSpeakException.IsRetryable(lastKind) && attempt < MaxAttemptsPerVoice;
@@ -507,6 +509,8 @@ public sealed class EdgeTtsService : ITtsService
             catch { /* ignore */ }
             try { _player.Close(); }
             catch { /* ignore */ }
+            if (_disposed)
+                _player = null;
         });
 
     /// <summary>

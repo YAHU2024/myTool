@@ -17,6 +17,10 @@ runs:
       with:
         dotnet-version: '8.0.x'
 
+    - name: Prepare pinned Windows speech runtime for offline tests and release
+      shell: pwsh
+      run: python scripts/install-tts-runtime.py
+
     - name: Cache NuGet packages
       uses: actions/cache@v4
       with:

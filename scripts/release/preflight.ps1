@@ -144,6 +144,19 @@ if ($ocrPythonPath -and (Test-Path -LiteralPath $ocrWorkerPath -PathType Leaf) -
     Write-Check "FAIL" "OCR Worker 运行时存在" "请先执行 scripts\install-ocr-runtime.ps1；模型权重不应放入 ocr-runtime。"
 }
 
+$speechPython = Join-Path $repoRoot "tts-runtime\python.exe"
+$speechWorker = Join-Path $repoRoot "scripts\tts-worker.py"
+if ((Test-Path -LiteralPath $speechPython) -and (Test-Path -LiteralPath $speechWorker)) {
+    & $speechPython -I -B $speechWorker --check
+    if ($LASTEXITCODE -eq 0) {
+        Write-Check "PASS" "独立朗读运行时可用"
+    } else {
+        Write-Check "FAIL" "朗读组件加载失败" "检查 tts-runtime 依赖和版本锁文件。"
+    }
+} else {
+    Write-Check "FAIL" "缺少朗读组件" "先执行 python scripts\install-tts-runtime.py。"
+}
+
 # 10. 发布说明草稿
 $notesPath = Join-Path $repoRoot "docs\RELEASE_NOTES_NEXT.md"
 if (Test-Path $notesPath) {
