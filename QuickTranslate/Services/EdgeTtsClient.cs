@@ -17,7 +17,7 @@ public sealed class EdgeTtsClient
     internal const string SecMsGecVersion = "1-" + ChromiumFullVersion;
     private const long WinEpochSeconds = 11644473600;
     private const int MaxSsmlTextBytes = 3000;
-    private const int DefaultTimeoutMs = 15_000;
+    private const int AudioIdleTimeoutMs = 15_000;
 
     private readonly Func<Uri, IReadOnlyDictionary<string, string>, CancellationToken, Task<IEdgeTtsSession>> _sessionFactory;
 
@@ -43,37 +43,36 @@ public sealed class EdgeTtsClient
         if (string.IsNullOrWhiteSpace(voice))
             throw new ArgumentException("Voice is required.", nameof(voice));
 
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(DefaultTimeoutMs);
-        var ct = timeoutCts.Token;
+        cancellationToken.ThrowIfCancellationRequested();
+        var cleaned = TtsTextSelector.NormalizeForSpeech(text, maxChars: 0, out _);
+        if (string.IsNullOrWhiteSpace(cleaned))
+            throw new InvalidOperationException("No speakable text after normalization.");
 
-        try
+        var escaped = TtsTextSelector.EscapeSsml(cleaned);
+        var chunks = SplitUtf8ByByteLength(escaped, MaxSsmlTextBytes);
+        using var audio = new MemoryStream();
+
+        foreach (var chunk in chunks)
         {
-            var cleaned = TtsTextSelector.NormalizeForSpeech(text, maxChars: 0, out _);
-            if (string.IsNullOrWhiteSpace(cleaned))
-                throw new InvalidOperationException("No speakable text after normalization.");
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrWhiteSpace(chunk))
+                continue;
 
-            var escaped = TtsTextSelector.EscapeSsml(cleaned);
-            var chunks = SplitUtf8ByByteLength(escaped, MaxSsmlTextBytes);
-            using var audio = new MemoryStream();
-
-            foreach (var chunk in chunks)
+            // A slow but progressing chunk must not exhaust the next chunk's timeout.
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            idle.CancelAfter(AudioIdleTimeoutMs);
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                var part = await SynthesizeChunkAsync(voice, chunk, rate, ct).ConfigureAwait(false);
-                if (part.Length > 0)
-                    await audio.WriteAsync(part, ct).ConfigureAwait(false);
+                await SynthesizeChunkAsync(voice, chunk, rate, audio, idle).ConfigureAwait(false);
             }
-
-            if (audio.Length == 0)
-                throw new InvalidOperationException("Edge TTS returned empty audio.");
-
-            return audio.ToArray();
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException("Edge TTS synthesize timed out.", ex);
+            }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException("Edge TTS synthesize timed out.");
-        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return audio.ToArray();
     }
 
     internal static string GenerateSecMsGec(DateTimeOffset utcNow, double clockSkewSeconds = 0)
@@ -187,26 +186,23 @@ public sealed class EdgeTtsClient
             var remaining = bytes.Length - offset;
             var take = Math.Min(maxBytes, remaining);
 
-            // Align the chunk end to a complete UTF-8 character boundary.
-            take = AlignUtf8ChunkEnd(bytes, offset, take);
+            // Only a continuation byte *after* the cut means the cut is inside a character.
+            while (take > 0 && offset + take < bytes.Length && (bytes[offset + take] & 0xC0) == 0x80)
+                take--;
 
             // When maxBytes is too small for a single multi-byte character,
             // include at least one complete character to make forward progress.
-            if (take <= 0)
+            if (take == 0)
             {
-                var firstByte = bytes[offset];
-                take = Math.Min(Utf8ByteSequenceLength(firstByte), remaining);
+                Rune.DecodeFromUtf8(bytes.AsSpan(offset), out _, out take);
             }
 
             // Avoid splitting an SSML entity such as &amp;.
             var slice = bytes.AsSpan(offset, take);
             var amp = slice.LastIndexOf((byte)'&');
-            if (amp >= 0 && slice.Slice(amp).IndexOf((byte)';') < 0 && amp > 0)
+            if (amp > 0 && !slice[amp..].Contains((byte)';'))
             {
                 take = amp;
-                // Re-align after entity adjustment — & may have been preceded
-                // by a multi-byte character whose boundary we must now honour.
-                take = AlignUtf8ChunkEnd(bytes, offset, take);
             }
 
             parts.Add(utf8.GetString(bytes, offset, take));
@@ -216,54 +212,14 @@ public sealed class EdgeTtsClient
         return parts;
     }
 
-    /// <summary>
-    /// Backtracks <paramref name="take"/> so that the span
-    /// <c>bytes[offset .. offset+take]</c> ends on a complete UTF-8 character.
-    /// </summary>
-    internal static int AlignUtf8ChunkEnd(byte[] bytes, int offset, int take)
-    {
-        while (take > 0)
-        {
-            var last = bytes[offset + take - 1];
-            // Continuation byte (10xxxxxx) — always part of an incomplete sequence.
-            if ((last & 0xC0) == 0x80)
-            {
-                take--;
-                continue;
-            }
-
-            // Multi-byte lead byte — its continuation bytes are beyond the chunk.
-            var seqLen = Utf8ByteSequenceLength(last);
-            if (seqLen > 1)
-            {
-                take--;
-                continue;
-            }
-
-            // Single-byte character (0xxxxxxx) — valid boundary.
-            break;
-        }
-
-        return take;
-    }
-
-    /// <summary>
-    /// Returns the number of bytes in the UTF-8 sequence started by <paramref name="firstByte"/>.
-    /// </summary>
-    private static int Utf8ByteSequenceLength(byte firstByte)
-    {
-        if ((firstByte & 0x80) == 0) return 1;     // 0xxxxxxx
-        if ((firstByte & 0xE0) == 0xC0) return 2;  // 110xxxxx
-        if ((firstByte & 0xF0) == 0xE0) return 3;  // 1110xxxx
-        return 4;                                    // 11110xxx (emoji, etc.)
-    }
-
-    private async Task<byte[]> SynthesizeChunkAsync(
+    private async Task SynthesizeChunkAsync(
         string voice,
         string escapedTextChunk,
         double rate,
-        CancellationToken cancellationToken)
+        MemoryStream audio,
+        CancellationTokenSource idle)
     {
+        var cancellationToken = idle.Token;
         var connectionId = Guid.NewGuid().ToString("N");
         var requestId = Guid.NewGuid().ToString("N");
         var sec = GenerateSecMsGec(DateTimeOffset.UtcNow);
@@ -277,18 +233,21 @@ public sealed class EdgeTtsClient
         await session.SendTextAsync(BuildSsmlMessage(requestId, DateTimeOffset.UtcNow, ssml), cancellationToken)
             .ConfigureAwait(false);
 
-        using var audio = new MemoryStream();
+        var start = audio.Length;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var message = await session.ReceiveAsync(cancellationToken).ConfigureAwait(false);
             if (message is null)
-                break;
+                throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely);
 
             if (message.Value.IsBinary)
             {
                 if (TryExtractAudioFromBinaryMessage(message.Value.Payload, out var part))
-                    await audio.WriteAsync(part, cancellationToken).ConfigureAwait(false);
+                {
+                    idle.CancelAfter(AudioIdleTimeoutMs);
+                    audio.Write(part);
+                }
                 continue;
             }
 
@@ -297,7 +256,8 @@ public sealed class EdgeTtsClient
                 break;
         }
 
-        return audio.ToArray();
+        if (audio.Length == start)
+            throw new InvalidOperationException("Edge TTS returned empty audio.");
     }
 
     private static string FormatJsDate(DateTimeOffset utcNow) =>
@@ -325,8 +285,16 @@ public sealed class EdgeTtsClient
             }
         }
 
-        await socket.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
-        return new ClientWebSocketEdgeTtsSession(socket);
+        try
+        {
+            await socket.ConnectAsync(uri, cancellationToken).ConfigureAwait(false);
+            return new ClientWebSocketEdgeTtsSession(socket);
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
     }
 }
 
@@ -374,7 +342,8 @@ internal sealed class ClientWebSocketEdgeTtsSession : IEdgeTtsSession
         {
             if (_socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
-                await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None)
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await _socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", timeout.Token)
                     .ConfigureAwait(false);
             }
         }

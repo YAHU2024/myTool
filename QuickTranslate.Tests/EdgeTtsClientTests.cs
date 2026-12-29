@@ -92,6 +92,81 @@ public sealed class EdgeTtsClientTests
     }
 
     [Fact]
+    public async Task SynthesizeAsync_LongChineseText_UsesTwoFullRequestsAndCombinesAudioInOrder()
+    {
+        var sessions = new List<FakeSession>();
+        var client = new EdgeTtsClient((_, _, _) =>
+        {
+            var session = new FakeSession(new[]
+            {
+                (true, BuildAudioBinary($"part{sessions.Count + 1}")),
+                (false, Encoding.UTF8.GetBytes("Path:turn.end\r\n"))
+            });
+            sessions.Add(session);
+            return Task.FromResult<IEdgeTtsSession>(session);
+        });
+
+        var first = new string('甲', 1000);
+        var second = new string('乙', 1000);
+        var audio = await client.SynthesizeAsync(first + second, TtsTextSelector.VoiceXiaoxiao, 1.0, CancellationToken.None);
+
+        Assert.Equal(2, sessions.Count);
+        Assert.Contains(first, sessions[0].SentMessages[1]);
+        Assert.Contains(second, sessions[1].SentMessages[1]);
+        Assert.Equal("part1part2", Encoding.ASCII.GetString(audio));
+    }
+
+    [Fact]
+    public async Task SynthesizeAsync_EmptySecondChunk_DoesNotReturnPartialAudio()
+    {
+        var end = (false, Encoding.UTF8.GetBytes("Path:turn.end\r\n"));
+        var sessions = new Queue<IEdgeTtsSession>();
+        sessions.Enqueue(new FakeSession(new[] { (true, BuildAudioBinary("first")), end }));
+        sessions.Enqueue(new FakeSession(new[] { end }));
+        var client = new EdgeTtsClient((_, _, _) => Task.FromResult(sessions.Dequeue()));
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            client.SynthesizeAsync(new string('a', 3200), TtsTextSelector.VoiceJenny, 1.0, CancellationToken.None));
+
+        Assert.Equal(TtsSpeakException.EmptyAudio, TtsSpeakException.Classify(ex, CancellationToken.None));
+        Assert.Empty(sessions);
+    }
+
+    [Fact]
+    public async Task SynthesizeAsync_DisconnectedBeforeTurnEnd_RejectsIncompleteAudio()
+    {
+        var session = new FakeSession(new[] { (true, BuildAudioBinary("partial")) });
+        var client = new EdgeTtsClient((_, _, _) => Task.FromResult<IEdgeTtsSession>(session));
+
+        var ex = await Assert.ThrowsAsync<WebSocketException>(() =>
+            client.SynthesizeAsync("hello", TtsTextSelector.VoiceJenny, 1.0, CancellationToken.None));
+        Assert.Equal(WebSocketError.ConnectionClosedPrematurely, ex.WebSocketErrorCode);
+    }
+
+    [Fact]
+    public async Task SynthesizeAsync_CancelDuringSecondChunk_StopsWithoutStartingThird()
+    {
+        var first = new FakeSession(new[]
+        {
+            (true, BuildAudioBinary("first")),
+            (false, Encoding.UTF8.GetBytes("Path:turn.end\r\n"))
+        });
+        var second = new FakeSession(Array.Empty<(bool, byte[])>(), delayReceive: true);
+        var calls = 0;
+        var client = new EdgeTtsClient((_, _, _) =>
+            Task.FromResult<IEdgeTtsSession>(++calls == 1 ? first : second));
+        using var cts = new CancellationTokenSource();
+
+        var speaking = client.SynthesizeAsync(new string('a', 6500), TtsTextSelector.VoiceJenny, 1.0, cts.Token);
+        await second.ReceiveStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => speaking.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(2, calls);
+        Assert.True(second.Disposed);
+    }
+
+    [Fact]
     public async Task SynthesizeAsync_EmptyAudio_ThrowsInvalidOperation()
     {
         var session = new FakeSession(new[]
@@ -221,6 +296,16 @@ public sealed class EdgeTtsClientTests
     }
 
     [Fact]
+    public void SplitUtf8ByByteLength_ChineseBeforeEscapedEntity_PacksWholeCharacters()
+    {
+        var prefix = new string('文', 999);
+        var text = prefix + "&amp;🎉中文";
+        var parts = EdgeTtsClient.SplitUtf8ByByteLength(text, 3000);
+
+        Assert.Equal(new[] { prefix, "&amp;🎉中文" }, parts);
+    }
+
+    [Fact]
     public void SplitUtf8ByByteLength_EntityAndMultibyteMixed()
     {
         // "你好 &amp; 世界" — multibyte + entity + multibyte.
@@ -274,6 +359,8 @@ public sealed class EdgeTtsClientTests
         }
 
         public List<string> SentMessages { get; } = new();
+        public TaskCompletionSource ReceiveStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Disposed { get; private set; }
 
         public Task SendTextAsync(string message, CancellationToken cancellationToken)
         {
@@ -284,6 +371,7 @@ public sealed class EdgeTtsClientTests
 
         public async Task<(bool IsBinary, byte[] Payload)?> ReceiveAsync(CancellationToken cancellationToken)
         {
+            ReceiveStarted.TrySetResult();
             if (_delayReceive)
             {
                 await Task.Delay(Timeout.Infinite, cancellationToken);
@@ -295,6 +383,10 @@ public sealed class EdgeTtsClientTests
             return _messages.Dequeue();
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
     }
 }
