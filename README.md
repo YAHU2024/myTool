@@ -190,6 +190,8 @@ dotnet run
 
 启动后自动最小化到系统托盘，右键托盘图标即可开始配置。
 
+从源码运行时，如需使用在线朗读，请先在仓库根目录执行 `python scripts/install-tts-runtime.py`，再运行应用。两个安装包均随附独立语音组件，无需另装 Python。点击朗读会把待朗读文本发送给 Edge 在线语音服务。
+
 运行 `dotnet run --project scripts/FormulaDemo/FormulaDemo.csproj` 打开本地 Markdown 演示。可切换公式、代码、表格、思考链等样例，调整宽度和流式播放速度，或打开模拟日志。按 Esc 关闭。演示使用独立 WebView2 目录，无需配置翻译服务。详见[桌面验收清单](docs/UI_VALIDATION.md)。
 
 划词翻译完成后，可在悬浮窗底部状态栏切换当前目标语言；该选择只对当前文本会话生效，并在刷新、模式往返和当前会话模型切换后保持，新选中文本会恢复自动判断。模型按钮可以临时换用已保存方案，同样不会修改设置中的全局默认模型。解析已有追问时，切换模型会保留根解析和已完成对话，仅用于后续追问。若完整结果与原文高度一致，悬浮窗会保留正文并给出提示，但该结果不会写入缓存或翻译历史，也不会触发静默重试或自动换模型。
@@ -206,8 +208,8 @@ dotnet run
 
 | 版本 | 体积 | 说明 |
 |:-----|:-----|:-----|
-| **完整版（推荐）** | ~85 MB | 自包含运行时和本地词典，开箱即用 → [下载最新完整版](https://github.com/YAHU2024/myTool/releases/latest) |
-| **标准版** | ~47 MB | 含本地词典，需先安装 [.NET 8 运行时](https://dotnet.microsoft.com/download/dotnet/8.0) → [所有版本](https://github.com/YAHU2024/myTool/releases) |
+| **完整版（推荐）** | 以发布页为准 | 自包含运行时和本地词典，开箱即用 → [下载最新完整版](https://github.com/YAHU2024/myTool/releases/latest) |
+| **标准版** | 以发布页为准 | 含本地词典，需先安装 [.NET 8 运行时](https://dotnet.microsoft.com/download/dotnet/8.0) → [所有版本](https://github.com/YAHU2024/myTool/releases) |
 
 所有历史版本、更新日志与 SHA256 校验值见 [Releases 页面](https://github.com/YAHU2024/myTool/releases)。安装后启动会自动最小化到系统托盘，右键托盘图标即可配置。
 
@@ -329,7 +331,7 @@ QuickTranslate/
 │   ├── CrashRecoveryTracker.cs                         # 异常退出状态与恢复提示跟踪
 │   ├── ITtsService.cs                                  # TTS 服务接口
 │   ├── EdgeTtsService.cs                               # Edge TTS 朗读服务
-│   ├── EdgeTtsClient.cs                                # Edge TTS WebSocket 客户端
+│   ├── EdgeTtsClient.cs                                # Edge TTS 分段合成与独立语音进程管理
 │   ├── TtsTextSelector.cs                              # TTS 文本选择器
 │   ├── TtsSpeakException.cs                            # TTS 异常类
 │   ├── IOcrService.cs                                  # OCR 引擎无关接口
@@ -469,8 +471,8 @@ myTool/
 
 | 版本 | 体积 | 依赖 |
 |:-----|:-----|:-----|
-| 标准版 | ~47 MB | 含本地词典，需安装 .NET 8 运行时 |
-| 完整版 | ~85 MB | 含本地词典，自包含，免运行时 |
+| 标准版 | 以发布页为准 | 含本地词典，需安装 .NET 8 运行时 |
+| 完整版 | 以发布页为准 | 含本地词典，自包含，免运行时 |
 
 ### 自动更新
 

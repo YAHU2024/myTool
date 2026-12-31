@@ -72,6 +72,7 @@ AGENTS.md.backup.*
 /.m3-scene-output/
 /m3-scene-output/
 /ocr-runtime/
+/tts-runtime/
 
 ## Site generated assets (synced from docs/images by scripts/sync-site-assets.py)
 site/assets/img/*

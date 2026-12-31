@@ -518,7 +518,13 @@ configuration, provider response bodies, or exception messages.
 | tts.speak.voice_fallback | Info | from, to, lang, reason, selection_mode |
 | tts.speak.truncated | Warn | text_len, max_chars |
 
-`error_kind` values: `empty_audio`, `websocket`, `timeout`, `cancelled`, `protocol`, `playback`.
+`error_kind` values: `empty_audio`, `websocket`, `timeout`, `cancelled`, `protocol`, `playback`, `runtime`, `denied`.
+
+The speech worker reports categories by exit code. `runtime` indicates a missing,
+unusable or unexpectedly terminated local worker. `denied` indicates rejection
+by the service or proxy (401, 403, 407). Neither triggers an application retry.
+An incomplete worker response is a protocol failure. Never log worker stdin,
+audio, stderr, proxy addresses or the provider exception message.
 
 `selection_mode`: `auto` | `manual`. `voice_source`: `auto` | `user` | `fallback`.
 

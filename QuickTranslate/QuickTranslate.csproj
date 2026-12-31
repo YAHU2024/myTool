@@ -33,6 +33,15 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Include="..\scripts\tts-worker.py"
+          Link="tts-runtime\tts-worker.py"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\tts-runtime\**\*"
+          Exclude="..\tts-runtime\**\__pycache__\**;..\tts-runtime\**\*.pyc"
+          Link="tts-runtime\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\scripts\manga-worker.py"
           Link="scripts\manga-worker.py"
           CopyToOutputDirectory="PreserveNewest"
@@ -71,4 +80,8 @@
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.12" />
   </ItemGroup>
 
+  <Target Name="RequireSpeechRuntime" BeforeTargets="PrepareForPublish">
+    <Error Condition="!Exists('..\tts-runtime\python.exe') Or !Exists('..\tts-runtime\packages\edge_tts\__init__.py')"
+           Text="Run python scripts/install-tts-runtime.py from the repository root before publishing." />
+  </Target>
 </Project>

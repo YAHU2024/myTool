@@ -373,6 +373,10 @@ public partial class QuickLookupWindow : Window
         catch (TtsSpeakException ex) when (ex.ErrorKind == TtsSpeakException.Cancelled)
         {
         }
+        catch (TtsSpeakException ex) when (ex.ErrorKind is TtsSpeakException.Runtime or TtsSpeakException.Denied)
+        {
+            ShowTransientFeedback(TtsSpeakException.UserFacingMessage(ex.ErrorKind, ex.SelectionMode));
+        }
         catch (Exception)
         {
             ShowTransientFeedback("朗读失败，语音服务暂时不可用。");

@@ -17,6 +17,8 @@ copied into build and publish output by `QuickTranslate.csproj`.
 | ECDICT | pinned release source | MIT |
 | Open English WordNet | 2025 | CC BY 4.0 |
 | RapidOCR | 3.9.2 | Apache-2.0 |
+| CPython (Windows x64 embeddable distribution) | 3.14.11 | PSF and bundled notices |
+| edge-tts | 7.4.3 | LGPL-3.0-only AND MIT |
 | ONNX Runtime | 1.27.0 | MIT |
 | PaddlePaddle PP-OCRv6 ONNX model weights | pinned per model | Apache-2.0 (official model card declaration) |
 
@@ -24,6 +26,20 @@ Framework-dependent releases rely on a separately installed .NET runtime.
 Self-contained releases also redistribute .NET runtime components; the release
 process copies the matching .NET `LICENSE.txt` and `ThirdPartyNotices.txt` from
 the publishing SDK alongside this application-level notice.
+
+## Online speech
+
+The separate `tts-runtime` directory contains the Windows Python runtime
+with its `LICENSE.txt`, and unmodified wheels including their metadata and
+licenses under `packages/*.dist-info`. The lock file records the download URLs
+and SHA-256 digests. The matching edge-tts source distribution is included as
+`edge_tts-7.4.3.tar.gz` alongside the runtime. The worker imports the library
+from the replaceable `packages` directory.
+
+The runtime includes aiohappyeyeballs and typing_extensions (PSF-2.0),
+aiohttp (Apache-2.0 AND MIT), aiosignal, frozenlist, multidict, propcache
+and yarl (Apache-2.0), attrs and tabulate (MIT), idna (BSD-3-Clause)
+and certifi (MPL-2.0). See the embedded metadata for individual notices.
 
 ## MathJax
 

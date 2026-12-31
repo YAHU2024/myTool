@@ -24,7 +24,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IGNORE_TOP = {
     ".git", ".workbuddy", ".idea", ".vs", "publish", "bin", "obj",
     ".build-output", "__pycache__", ".agents", ".claude", "AGENTS.md",
-    "local-ocr-fixtures", "m3-scene-output", "ocr-runtime",
+    "local-ocr-fixtures", "m3-scene-output", "ocr-runtime", "tts-runtime",
 }
 # QuickTranslate/ 下不入库或无需展示的项（Data 为本地词典数据，*.db 被 gitignore）
 IGNORE_QUICK = {".build-output", ".m3-run-build", "__pycache__", "bin", "obj", "Data"}
@@ -115,7 +115,7 @@ ZH_QUICK = _mk(
     ("Services/CrashRecoveryTracker.cs", "异常退出状态与恢复提示跟踪"),
     ("Services/ITtsService.cs", "TTS 服务接口"),
     ("Services/EdgeTtsService.cs", "Edge TTS 朗读服务"),
-    ("Services/EdgeTtsClient.cs", "Edge TTS WebSocket 客户端"),
+    ("Services/EdgeTtsClient.cs", "Edge TTS 分段合成与独立语音进程管理"),
     ("Services/TtsTextSelector.cs", "TTS 文本选择器"),
     ("Services/TtsSpeakException.cs", "TTS 异常类"),
     ("Services/IOcrService.cs", "OCR 引擎无关接口"),
@@ -321,7 +321,7 @@ EN_QUICK = _mk(
     ("Services/CrashRecoveryTracker.cs", "Unclean-exit state and recovery-prompt tracking"),
     ("Services/ITtsService.cs", "TTS service interface"),
     ("Services/EdgeTtsService.cs", "Edge TTS read-aloud service"),
-    ("Services/EdgeTtsClient.cs", "Edge TTS WebSocket client"),
+    ("Services/EdgeTtsClient.cs", "Edge TTS segmentation and speech worker lifecycle"),
     ("Services/TtsTextSelector.cs", "TTS text selector"),
     ("Services/TtsSpeakException.cs", "TTS exception class"),
     ("Services/IOcrService.cs", "Engine-agnostic OCR interface"),
